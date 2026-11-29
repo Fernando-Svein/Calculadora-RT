@@ -16,6 +16,7 @@ import br.com.escritorio.hubfiscal.catalogo.Candidata;
 import br.com.escritorio.hubfiscal.catalogo.Candidata.Categoria;
 import br.com.escritorio.hubfiscal.catalogo.CatalogoService;
 import br.com.escritorio.hubfiscal.config.HubProperties;
+import br.com.escritorio.hubfiscal.empresa.EmpresaService;
 import br.com.escritorio.hubfiscal.importacao.ImportacaoService.Importacao;
 import br.com.escritorio.hubfiscal.importacao.VendasPorNcm;
 import br.com.escritorio.hubfiscal.classificacao.Agregado.ChaveAnalise;
@@ -82,7 +83,7 @@ public class ClassificacaoService {
         res.arquivos.putAll(imp.arquivos);
         res.avisos.addAll(imp.avisos);
         Set<String> contribuintes = new LinkedHashSet<>();
-        imp.speds.forEach(s -> contribuintes.add(s.nome() + " – CNPJ " + s.cnpj() + " (" + s.tipo() + ", "
+        imp.speds.forEach(s -> contribuintes.add(s.nome() + " – CNPJ " + EmpresaService.formatarCnpj(s.cnpj()) + " (" + s.tipo() + ", "
                 + s.dataInicial() + " a " + s.dataFinal() + ")"));
         res.contribuintes.addAll(contribuintes);
         res.vendasPorNcm = VendasPorNcm.calcular(imp, catalogo.descricoesNomenclatura(data));

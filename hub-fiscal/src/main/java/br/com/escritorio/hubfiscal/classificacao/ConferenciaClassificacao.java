@@ -1,9 +1,11 @@
 package br.com.escritorio.hubfiscal.classificacao;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -32,6 +34,7 @@ class ConferenciaClassificacao {
         int padrao = municipios.values().stream().findFirst().orElse(ConferenciaOficial.MUNICIPIO_PADRAO);
         Map<LinhaClassificacao, ConferenciaOficial.Combinacao> atuais = new HashMap<>();
         Map<LinhaClassificacao, ConferenciaOficial.Combinacao> sugeridas = new HashMap<>();
+        Map<LinhaClassificacao, List<ConferenciaOficial.Combinacao>> outros = new HashMap<>();
         for (LinhaClassificacao l : res.linhas) {
             if (l.status == StatusClassificacao.INVALIDO || l.status == StatusClassificacao.SEM_NOMENCLATURA
                     || l.modeloAnalisado == null) {
@@ -43,6 +46,14 @@ class ConferenciaClassificacao {
                         l.cstAtual != null ? l.cstAtual : l.cClassTribAtual.substring(0, 3), l.cClassTribAtual,
                         municipio));
             }
+            for (String par : l.outrosParesNotas) {
+                String cct = par.substring(par.indexOf('/') + 1);
+                if (cct.length() == 6) {
+                    outros.computeIfAbsent(l, k -> new ArrayList<>()).add(new ConferenciaOficial.Combinacao(
+                            l.tipoNomenclatura, l.nomenclatura, l.modeloAnalisado, par.substring(0, par.indexOf('/')), cct,
+                            municipio));
+                }
+            }
             if (l.cClassTribSugerido != null && l.cstSugerido != null) {
                 sugeridas.put(l, new ConferenciaOficial.Combinacao(l.tipoNomenclatura, l.nomenclatura,
                         l.modeloAnalisado, l.cstSugerido, l.cClassTribSugerido, municipio));
@@ -50,6 +61,7 @@ class ConferenciaClassificacao {
         }
         Set<ConferenciaOficial.Combinacao> todas = new LinkedHashSet<>(atuais.values());
         todas.addAll(sugeridas.values());
+        outros.values().forEach(todas::addAll);
         if (todas.isEmpty()) {
             return;
         }
@@ -82,6 +94,19 @@ class ConferenciaClassificacao {
                         && l.status == StatusClassificacao.DIVERGENTE) {
                     l.observacoes.add("A calculadora oficial aceitou a combinação usada nas notas; a divergência "
                             + "apontada é da conferência do hub. Confira antes de corrigir.");
+                }
+            }
+            for (ConferenciaOficial.Combinacao c : outros.getOrDefault(l, List.of())) {
+                ConferenciaOficial.Resultado x = r.get(c);
+                if (x != null && x.situacao() == ConferenciaOficial.Situacao.REJEITADA) {
+                    String texto = "Nas notas também aparece CST " + c.cst() + " com cClassTrib " + c.cClassTrib()
+                            + ", rejeitado pela calculadora oficial: " + x.mensagem();
+                    if (l.status != StatusClassificacao.DIVERGENTE) {
+                        l.revisar = texto;
+                        l.definirStatus(StatusClassificacao.DIVERGENTE);
+                    } else {
+                        l.observacoes.add(texto);
+                    }
                 }
             }
             if (sugerido != null) {

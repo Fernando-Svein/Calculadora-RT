@@ -33,7 +33,12 @@ final class Agregado {
     final Set<String> cfopsEntrada = new TreeSet<>();
     final Map<Integer, Integer> modelos = new HashMap<>();
     final Map<String, Integer> cClassTribAtual = new HashMap<>();
-    final Map<String, Integer> cstAtual = new HashMap<>();
+    /**
+     * Pares "CST/cClassTrib" usados nas notas e quantos itens usam cada um. O par é contado junto: o mesmo produto pode
+     * ter notas de venda (200/200004) e de transferência (410/410002), e escolher o CST e o cClassTrib mais frequentes
+     * separadamente misturava os dois (ex.: 200/410002, que nenhuma nota usa).
+     */
+    final Map<String, Integer> paresNotas = new HashMap<>();
     int ocorrencias;
     BigDecimal valor = BigDecimal.ZERO;
 
@@ -72,11 +77,11 @@ final class Agregado {
         if (it.modelo != null && (it.modelo == 55 || it.modelo == 65 || it.modelo == 91)) {
             modelos.merge(it.modelo, 1, Integer::sum);
         }
-        if (it.cClassTribAtual() != null) {
-            cClassTribAtual.merge(it.cClassTribAtual(), 1, Integer::sum);
-        }
-        if (it.cstAtual() != null) {
-            cstAtual.merge(it.cstAtual(), 1, Integer::sum);
+        String cct = it.cClassTribAtual();
+        if (cct != null) {
+            cClassTribAtual.merge(cct, 1, Integer::sum);
+            String cst = it.cstAtual() != null ? it.cstAtual() : cct.length() >= 3 ? cct.substring(0, 3) : "";
+            paresNotas.merge(cst + "/" + cct, 1, Integer::sum);
         }
     }
 

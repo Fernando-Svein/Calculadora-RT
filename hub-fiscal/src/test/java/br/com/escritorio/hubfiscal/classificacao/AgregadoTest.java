@@ -45,6 +45,28 @@ class AgregadoTest {
     }
 
     @Test
+    void cstECClassTribContadosJuntosEmPar() {
+        // produto com venda (200/200004) e transferência (410/410002): antes saía 200/410002, que nenhuma nota usa
+        Importacao imp = new Importacao();
+        br.com.escritorio.hubfiscal.importacao.DocumentoFiscal d = new br.com.escritorio.hubfiscal.importacao.DocumentoFiscal();
+        for (String[] par : new String[][] { { "200", "200004" }, { "200", "200004" }, { "410", "410002" } }) {
+            br.com.escritorio.hubfiscal.importacao.ItemFiscal it = new br.com.escritorio.hubfiscal.importacao.ItemFiscal();
+            it.codigo = "END1";
+            it.ncm = "90213930";
+            it.donoCnpj = "11222333000181";
+            it.origem = "NF-e";
+            it.registro = "det";
+            it.ibscbs.put("CST", par[0]);
+            it.ibscbs.put("cClassTrib", par[1]);
+            d.itens.add(it);
+        }
+        imp.documentos.add(d);
+        Agregado a = Agregado.agregar(imp).get("11222333000181|END1");
+        assertEquals(Map.of("200/200004", 2, "410/410002", 1), a.paresNotas);
+        assertEquals("200/200004", Agregado.maisFrequente(a.paresNotas));
+    }
+
+    @Test
     void maisFrequente() {
         assertEquals("200003", Agregado.maisFrequente(Map.of("000001", 1, "200003", 3)));
         assertNull(Agregado.maisFrequente(Map.of()));

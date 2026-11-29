@@ -78,9 +78,12 @@ class RegrasStatus {
                 l.revisar = "Possível benefício não aplicado: " + sugerida.cClassTrib() + " ("
                         + sugerida.reducaoResumo() + "). Confira se o produto atende aos requisitos.";
             } else if (atualViaAnexo) {
-                l.revisar = "cClassTrib atual (" + atual + ") é válido para o " + an.tipo()
-                        + ", mas difere da sugestão principal (" + (sugerida == null ? "-" : sugerida.cClassTrib())
-                        + "). Confirme qual se aplica.";
+                Candidata doAtual = an.especificas().stream().filter(c -> c.cClassTrib().equals(atual)).findFirst()
+                        .orElse(null);
+                l.revisar = "O " + an.tipo() + " " + an.codigo() + " consta em mais de um anexo, e as duas "
+                        + "classificações são aceitas pela Receita. Nas notas: " + itemAnexo(doAtual, atual)
+                        + ". Sugestão principal: " + itemAnexo(sugerida, "-")
+                        + ". Confira em qual item do anexo o produto se enquadra.";
             } else {
                 l.revisar = "cClassTrib atual (" + atual + ") é válido, mas depende da operação/adquirente. "
                         + "Sugestão para venda normal: " + (sugerida == null ? "-" : sugerida.cClassTrib()) + ".";
@@ -130,6 +133,24 @@ class RegrasStatus {
             return false;
         }
         return catalogo.temAnexo(Tipo.valueOf(an.tipo()), cClassTrib, LocalDate.parse(an.data()));
+    }
+
+    /** "200030 (Redução 60%; Anexo IV, item 1: \"texto...\")" para comparar duas opções de anexo. */
+    private static String itemAnexo(Candidata c, String semCandidata) {
+        if (c == null) {
+            return semCandidata;
+        }
+        StringBuilder sb = new StringBuilder(c.cClassTrib()).append(" (").append(c.reducaoResumo());
+        if (c.anexo() != null) {
+            sb.append("; Anexo ").append(c.anexo());
+            if (c.itemAnexo() != null) {
+                sb.append(", item ").append(c.itemAnexo());
+            }
+            if (c.textoAnexo() != null && !c.textoAnexo().isBlank()) {
+                sb.append(": \"").append(ClassificacaoService.abreviar(c.textoAnexo(), 140)).append('"');
+            }
+        }
+        return sb.append(')').toString();
     }
 
     /** Complemento de uma divergência: para qual classificação corrigir. */

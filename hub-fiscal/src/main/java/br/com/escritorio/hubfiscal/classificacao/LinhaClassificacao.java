@@ -33,6 +33,8 @@ public class LinhaClassificacao {
 
     public String cstAtual;
     public String cClassTribAtual;
+    /** Outros pares "CST/cClassTrib" usados nas notas do item além do principal (conferidos também na calculadora). */
+    public List<String> outrosParesNotas = new ArrayList<>();
     /** Resposta da calculadora oficial para o cClassTrib das notas ("Aceita", "Rejeitada: ..."); null se não houve. */
     public String oficialAtual;
 

@@ -8,6 +8,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 
@@ -117,11 +118,18 @@ public class ClassificacaoService {
         l.cfopsEntrada = String.join(", ", a.cfopsEntrada);
         l.ocorrencias = a.ocorrencias;
         l.valorTotal = a.valor;
-        l.cClassTribAtual = Agregado.maisFrequente(a.cClassTribAtual);
-        l.cstAtual = Agregado.maisFrequente(a.cstAtual);
-        if (a.cClassTribAtual.size() > 1) {
-            l.observacoes.add("Notas usam mais de um cClassTrib para o item: " + a.cClassTribAtual.keySet()
-                    + " (pode ser correto se as operações forem diferentes).");
+        String par = Agregado.maisFrequente(a.paresNotas);
+        if (par != null) {
+            l.cstAtual = par.substring(0, par.indexOf('/'));
+            l.cClassTribAtual = par.substring(par.indexOf('/') + 1);
+            a.paresNotas.keySet().stream().filter(p -> !p.equals(par)).sorted().forEach(l.outrosParesNotas::add);
+        }
+        if (a.paresNotas.size() > 1) {
+            l.observacoes.add("Notas usam mais de uma classificação para o item (CST/cClassTrib: itens): "
+                    + a.paresNotas.entrySet().stream().sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                            .map(e -> e.getKey() + ": " + e.getValue()).collect(Collectors.joining(", "))
+                    + ". Pode ser correto se as operações forem diferentes (ex.: venda e transferência); todas foram "
+                    + "conferidas na calculadora oficial.");
         }
         if (a.ncms.size() > 1) {
             l.observacoes.add("Item com mais de um NCM nos arquivos: " + a.ncms + ". Analisado o primeiro.");

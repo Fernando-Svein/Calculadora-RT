@@ -90,7 +90,7 @@ class RegrasStatus {
 
         // sem classificação informada: sugestão
         StatusClassificacao status;
-        boolean combustivel = an.observacoes().stream().anyMatch(o -> o.startsWith("Combustível"));
+        boolean combustivel = an.observacoes().stream().anyMatch(o -> o.contains("Combustível possivelmente"));
         if (combustivel || sugerida != null && sugerida.categoria() == Categoria.MONOFASICO) {
             status = StatusClassificacao.REVISAR;
             l.revisar = "Combustível em regime monofásico: defina o cClassTrib pela posição na cadeia "
@@ -111,7 +111,7 @@ class RegrasStatus {
                             .collect(Collectors.joining(", ")) + ".");
         }
         if (!indicados.isEmpty()) {
-            l.observacoes.add("Há saídas com CFOP de operação especial: " + String.join("; ", l.sugestoesPorCfop)
+            l.observacoes.add(CatalogoService.ORIENTACAO_HUB + "Há saídas com CFOP de operação especial: " + String.join("; ", l.sugestoesPorCfop)
                     + ".");
         }
         if ("07".equals(a.tipoItem) || "08".equals(a.tipoItem)) {

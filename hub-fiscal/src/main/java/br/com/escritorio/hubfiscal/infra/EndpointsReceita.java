@@ -18,6 +18,11 @@ public final class EndpointsReceita {
     public static final String RG_VERSAO = "/calculadora/dados-abertos/versao";
     /** Tabela de classificações tributárias de CBS/IBS vigentes ({@code ?data=AAAA-MM-DD}). */
     public static final String RG_CLASSIFICACOES_CBS_IBS = "/calculadora/dados-abertos/classificacoes-tributarias/cbs-ibs";
+    /**
+     * Classificações CBS/IBS válidas por documento e atores ({@code ?data=&siglaDfe=&fornecedor=&adquirente=}, ids de
+     * {@code /dados-abertos/ator/grupos}): diz quais benefícios dependem de quem vende ou de quem compra.
+     */
+    public static final String RG_CLASSIFICACOES_POR_ATORES = "/calculadora/dados-abertos/classificacoes-tributarias/cbs-ibs/por-atores";
     /** Fundamentação legal por cClassTrib ({@code ?data=AAAA-MM-DD}). */
     public static final String RG_FUNDAMENTACOES = "/calculadora/dados-abertos/fundamentacoes-legais";
     /** Alíquota de referência da CBS (União) na data ({@code ?data=AAAA-MM-DD}); 404 quando não há (2027+). */

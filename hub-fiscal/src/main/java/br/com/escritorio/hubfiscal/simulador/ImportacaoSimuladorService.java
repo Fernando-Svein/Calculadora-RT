@@ -159,7 +159,7 @@ public class ImportacaoSimuladorService {
         return an.especificas().stream().filter(Candidata::dfeCompativel).filter(c -> !c.condicional()).findFirst()
                 .orElseGet(() -> {
                     Map<String, Object> integral = catalogo.classificacoes(data).get(INTEGRAL);
-                    return integral == null ? null : catalogo.candidata(integral, null, catalogo.fundamentacoes(data), an.tipoDfe());
+                    return integral == null ? null : catalogo.candidata(integral, null, catalogo.fundamentacoes(data), an.tipoDfe(), data);
                 });
     }
 

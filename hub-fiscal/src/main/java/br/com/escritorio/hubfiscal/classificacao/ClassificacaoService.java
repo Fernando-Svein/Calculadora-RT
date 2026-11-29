@@ -152,7 +152,7 @@ public class ClassificacaoService {
         if (sugerida == null) {
             Map<String, Object> integral = tabela.get(RegrasStatus.INTEGRAL);
             if (integral != null) {
-                sugerida = catalogo.candidata(integral, null, catalogo.fundamentacoes(data), an.tipoDfe());
+                sugerida = catalogo.candidata(integral, null, catalogo.fundamentacoes(data), an.tipoDfe(), data);
             }
         }
         if (sugerida != null) {

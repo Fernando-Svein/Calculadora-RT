@@ -47,6 +47,8 @@ window.Hub = (() => {
       : `<strong>${esc(m.titulo)}</strong>`;
     document.title = m.titulo + ' – Hub Fiscal';
     document.getElementById('sidebar').classList.remove('aberta');
+    // janela aberta pela tela anterior (ex.: "Adicionar empresas ao cadastro?") não fica por cima da tela nova
+    fecharModal();
     const el = document.getElementById('conteudo');
     el.innerHTML = '';
     el.scrollTop = 0;

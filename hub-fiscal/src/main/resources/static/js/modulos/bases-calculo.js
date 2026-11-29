@@ -64,29 +64,8 @@
     },
   ];
 
-  /**
-   * Vigência dos tributos que entram/saem da base. As calculadoras oficiais (exceto a unificada)
-   * recusam com HTTP 400 vazio um tributo informado fora da vigência – o hub remove e avisa.
-   */
-  const VIGENCIA = {
-    pis: [2026, 2026], cofins: [2026, 2026], pisImportacao: [2026, 2026], cofinsImportacao: [2026, 2026], vPIS: [2026, 2026], vCOFINS: [2026, 2026],
-    icms: [2026, 2032], iss: [2026, 2032], vISSQN: [2026, 2032],
-    impostoSeletivo: [2027, 9999],
-  };
-  const NOMES = { pis: 'PIS', cofins: 'COFINS', pisImportacao: 'PIS importação', cofinsImportacao: 'COFINS importação', vPIS: 'PIS', vCOFINS: 'COFINS', icms: 'ICMS', iss: 'ISS', vISSQN: 'ISSQN', impostoSeletivo: 'Imposto Seletivo' };
-
-  function aplicarVigencia(f, corpo) {
-    const ignorados = [];
-    if (f.id === 'unificada') return ignorados; // a oficial já ignora e devolve avisos
-    const ano = corpo.anoFatoGerador;
-    for (const [campo, [ini, fim]] of Object.entries(VIGENCIA)) {
-      if (corpo[campo] !== undefined && (ano < ini || ano > fim)) {
-        ignorados.push(`${NOMES[campo]} (vigência ${ini}${fim === 9999 ? ' em diante' : fim === ini ? '' : '–' + fim})`);
-        delete corpo[campo];
-      }
-    }
-    return ignorados;
-  }
+  // A vigência dos tributos (PIS/COFINS até 2026, ICMS/ISS até 2032, IS a partir de 2027) é conferida pela própria
+  // calculadora oficial, que recusa com mensagem clara o que não vale no ano: o hub envia o que foi digitado.
 
   function campoHtml([nome, rotulo, tipo, padrao, conv]) {
     if (Array.isArray(tipo)) {
@@ -189,17 +168,12 @@
     d.querySelector('[data-ok]').onclick = async () => {
       const corpo = montar();
       const ctx = { empresa: emp && emp.empresa(), usadas: emp ? emp.usadas() : [] };
-      if (f.id === 'is' && corpo.anoFatoGerador < 2027) {
-        res.innerHTML = '<div class="aviso">O Imposto Seletivo começa a ser cobrado em 2027. Informe um ano a partir de 2027.</div>';
-        return;
-      }
-      const ignorados = aplicarVigencia(f, corpo);
       Hub.carregando(res, 'Calculando...');
       const r = await api.post(api.rg(f.url), corpo);
       if (!r.ok) { res.innerHTML = Hub.problema(r, 'Cálculo rejeitado', 'algum valor informado não é aceito para o ano escolhido. Confira o ano do fato gerador.'); return; }
       const dados = r.data;
       const numeros = Object.entries(dados).filter(([, v]) => typeof v === 'number' || (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v)));
-      const avisos = [].concat(ignorados.length ? [`Não compõem a base em ${corpo.anoFatoGerador} e foram ignorados: ${ignorados.join(', ')}.`] : [], dados.avisos || []);
+      const avisos = [].concat(dados.avisos || []);
       res.innerHTML = `<div class="card-cab"><h3>Resultado</h3><div class="acoes">${Hub.relatorio.botoes()}</div></div>
         ${Hub.empresas.faixaResultado(ctx.empresa)}
         <div class="kpis">${numeros.map(([k, v]) => `<div class="kpi ${/^base/i.test(k) ? 'destaque' : ''}"><small>${esc(Hub.rotulos.campo(k))}</small><strong>${fmt.moeda(v)}</strong></div>`).join('')}</div>

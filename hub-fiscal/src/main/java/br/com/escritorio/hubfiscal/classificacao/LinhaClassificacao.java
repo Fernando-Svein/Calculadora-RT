@@ -2,7 +2,9 @@ package br.com.escritorio.hubfiscal.classificacao;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import br.com.escritorio.hubfiscal.catalogo.Candidata;
 
@@ -54,6 +56,15 @@ public class LinhaClassificacao {
     /** Sugestões derivadas dos CFOPs (exportação, bonificação, transferência...). */
     public List<String> sugestoesPorCfop = new ArrayList<>();
     public List<String> observacoes = new ArrayList<>();
+
+    /** Uma saída do item nas notas: CFOP e par CST/cClassTrib (nulos se a nota não traz o grupo), itens e valor. */
+    public record Operacao(String cfop, String cst, String cClassTrib, int itens, BigDecimal valor) {
+    }
+
+    /** Saídas do item agrupadas por CFOP e classificação (base da planilha de parametrização do ERP). */
+    public List<Operacao> operacoes = new ArrayList<>();
+    /** Resposta da calculadora oficial para cada par "CST/cClassTrib" usado nas notas. */
+    public Map<String, String> oficialPorPar = new LinkedHashMap<>();
 
     /** Define o status e o rótulo exibido (sempre juntos). */
     LinhaClassificacao definirStatus(StatusClassificacao s) {

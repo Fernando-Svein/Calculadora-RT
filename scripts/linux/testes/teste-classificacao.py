@@ -127,6 +127,16 @@ ok("sem as colunas removidas (Ocorrências, CFOPs de entrada, Sugestões por CFO
 ok("erro oficial (REG-011) na planilha", "REG-011" in cl)
 ok("Resumo com a conferência na calculadora oficial", "Conferência na calculadora oficial" in aba("Resumo"))
 
+print("\n==> Planilha para o ERP (download separado)")
+st, erp = req("GET", f"/hub/lote/classificacao/{r['id']}/parametrizacao")
+ok("download da planilha do ERP", st == 200 and erp[:2] == b"PK", st)
+ze = zipfile.ZipFile(io.BytesIO(erp))
+abas_erp = re.findall(r'<sheet name="([^"]+)"', ze.read("xl/workbook.xml").decode())
+ok("abas Resumo e Parametrização ERP", abas_erp == ["Resumo", "Parametrização ERP"], abas_erp)
+textos_erp = "".join(ze.read(n).decode() for n in ze.namelist() if n.startswith("xl/worksheets/"))
+ok("situações Corrigir (REG-011) e Pronto presentes", "Corrigir" in textos_erp and "Pronto" in textos_erp
+   and "REG-011" in textos_erp)
+
 # ------------------------------------------------------------------ 2027: alíquotas nominais obrigatórias
 print("\n==> Lote com vigência 2027-06-01 (a calculadora exige alíquotas nominais)")
 st, r = lote("2027-06-01", [NFE])

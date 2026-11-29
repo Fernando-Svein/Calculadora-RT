@@ -22,6 +22,7 @@ import br.com.escritorio.hubfiscal.importacao.ImportacaoService.Importacao;
 import br.com.escritorio.hubfiscal.importacao.VendasPorNcm;
 import br.com.escritorio.hubfiscal.classificacao.Agregado.ChaveAnalise;
 import br.com.escritorio.hubfiscal.infra.Andamento;
+import br.com.escritorio.hubfiscal.infra.J;
 import br.com.escritorio.hubfiscal.infra.Paralelo;
 import br.com.escritorio.hubfiscal.infra.Valores;
 
@@ -96,6 +97,17 @@ public class ClassificacaoService {
             res.linhas.add(montarLinha(a, k == null ? null : analises.get(k), tabela, data));
         }
         conferenciaLinhas.conferir(res, imp, data, andamento);
+        for (LinhaClassificacao l : res.linhas) {
+            List<String> codigos = new ArrayList<>();
+            l.operacoes.forEach(o -> codigos.add(o.cClassTrib()));
+            codigos.add(l.cClassTribSugerido);
+            for (String cod : codigos) {
+                Map<String, Object> reg = cod == null ? null : tabela.get(cod);
+                if (reg != null) {
+                    res.descricoesClassTrib.putIfAbsent(cod, J.str(reg, "descricao"));
+                }
+            }
+        }
         res.linhas.sort(Comparator.comparing((LinhaClassificacao l) -> l.status)
                 .thenComparing(l -> l.descricao == null ? "" : l.descricao));
         res.totalItens = res.linhas.size();
@@ -117,6 +129,13 @@ public class ClassificacaoService {
         l.cfopsSaida = String.join(", ", a.cfopsSaida);
         l.cfopsEntrada = String.join(", ", a.cfopsEntrada);
         l.ocorrencias = a.ocorrencias;
+        a.operacoes.forEach((k, v) -> {
+            String[] p = k.split("\\|", -1);
+            l.operacoes.add(new LinhaClassificacao.Operacao(p[0].isEmpty() ? null : p[0], p[1].isEmpty() ? null : p[1],
+                    p[2].isEmpty() ? null : p[2], v[0].intValue(), v[1]));
+        });
+        l.operacoes.sort(Comparator.comparing((LinhaClassificacao.Operacao o) -> o.cfop() == null ? "" : o.cfop())
+                .thenComparing(o -> o.cClassTrib() == null ? "" : o.cClassTrib()));
         l.valorTotal = a.valor;
         String par = Agregado.maisFrequente(a.paresNotas);
         if (par != null) {

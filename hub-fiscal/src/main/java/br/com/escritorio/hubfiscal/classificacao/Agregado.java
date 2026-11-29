@@ -39,6 +39,8 @@ final class Agregado {
      * separadamente misturava os dois (ex.: 200/410002, que nenhuma nota usa).
      */
     final Map<String, Integer> paresNotas = new HashMap<>();
+    /** Saídas por "CFOP|CST|cClassTrib" (CST e cClassTrib vazios quando a nota não traz o grupo): itens e valor. */
+    final Map<String, BigDecimal[]> operacoes = new LinkedHashMap<>();
     int ocorrencias;
     BigDecimal valor = BigDecimal.ZERO;
 
@@ -78,10 +80,17 @@ final class Agregado {
             modelos.merge(it.modelo, 1, Integer::sum);
         }
         String cct = it.cClassTribAtual();
+        String cst = cct == null ? "" : it.cstAtual() != null ? it.cstAtual() : cct.length() >= 3 ? cct.substring(0, 3) : "";
         if (cct != null) {
             cClassTribAtual.merge(cct, 1, Integer::sum);
-            String cst = it.cstAtual() != null ? it.cstAtual() : cct.length() >= 3 ? cct.substring(0, 3) : "";
             paresNotas.merge(cst + "/" + cct, 1, Integer::sum);
+        }
+        boolean saida = it.cfop != null ? Cfops.saida(it.cfop) : Boolean.TRUE.equals(it.saida);
+        if (saida) {
+            BigDecimal[] op = operacoes.computeIfAbsent((it.cfop == null ? "" : it.cfop) + "|" + cst + "|"
+                    + (cct == null ? "" : cct), k -> new BigDecimal[] { BigDecimal.ZERO, BigDecimal.ZERO });
+            op[0] = op[0].add(BigDecimal.ONE);
+            op[1] = op[1].add(it.valor == null ? BigDecimal.ZERO : it.valor);
         }
     }
 

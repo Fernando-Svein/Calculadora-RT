@@ -59,6 +59,19 @@ public class CatalogoService {
     private final Map<String, Set<String>> cacheComAnexo = new ConcurrentHashMap<>();
     private final Map<String, AnaliseNomenclatura> cacheAnalise = new ConcurrentHashMap<>();
     private final Map<String, Map<String, Object>> cacheNcmApi = new ConcurrentHashMap<>();
+    private final Map<String, Set<String>> cacheComuns = new ConcurrentHashMap<>();
+
+    /** Sigla do documento na API de dados abertos, pelo modelo. */
+    /** Início dos textos que são orientação do próprio hub (não vêm das tabelas nem do cálculo da Receita). */
+    public static final String ORIENTACAO_HUB = "Orientação do hub (não vem da Receita): ";
+
+    private static final Map<Integer, String> SIGLAS_DFE = Map.of(55, "NFe", 65, "NFCe", 91, "NFSe");
+    /**
+     * Atores da venda comum (ids de {@code /dados-abertos/ator/grupos}): fornecedor contribuinte do regime regular
+     * vendendo a contribuinte do regime regular (22) ou a pessoa física não contribuinte (56).
+     */
+    private static final int ATOR_REGIME_REGULAR = 22;
+    private static final int ATOR_PESSOA_FISICA = 56;
 
     public CatalogoService(ApiReceitaClient api, BaseOficial base) {
         this.api = api;
@@ -93,6 +106,33 @@ public class CatalogoService {
         cacheComAnexo.clear();
         cacheAnalise.clear();
         cacheNcmApi.clear();
+        cacheComuns.clear();
+    }
+
+    /**
+     * cClassTrib que a API oficial ({@code por-atores}) admite numa venda comum no documento {@code tipoDfe}: fornecedor
+     * do regime regular para contribuinte do regime regular ou para pessoa física. Os que ficam de fora dependem de
+     * quem vende ou de quem compra (produtor rural, administração pública, setor específico...). Null quando o modelo
+     * não tem sigla conhecida.
+     */
+    public Set<String> classificacoesComuns(Integer tipoDfe, LocalDate data) {
+        String sigla = tipoDfe == null ? null : SIGLAS_DFE.get(tipoDfe);
+        if (sigla == null) {
+            return null;
+        }
+        return cacheComuns.computeIfAbsent(sigla + "|" + data, k -> {
+            Set<String> s = new java.util.HashSet<>();
+            for (int adquirente : new int[] { ATOR_REGIME_REGULAR, ATOR_PESSOA_FISICA }) {
+                ApiResposta r = api.get(Api.RG, EndpointsReceita.RG_CLASSIFICACOES_POR_ATORES + "?data=" + data
+                        + "&siglaDfe=" + sigla + "&fornecedor=" + ATOR_REGIME_REGULAR + "&adquirente=" + adquirente);
+                if (!r.ok()) {
+                    throw new ErroNegocio("Não foi possível obter as classificações por atores da calculadora oficial: "
+                            + J.str(api.json(r), "detail"));
+                }
+                api.jsonLista(r).forEach(o -> s.add(J.str(o, "codigo")));
+            }
+            return Set.copyOf(s);
+        });
     }
 
     // ------------------------------------------------------------------ tabelas
@@ -117,18 +157,21 @@ public class CatalogoService {
     public Map<String, String> fundamentacoes(LocalDate data) {
         return cacheFundamentacao.computeIfAbsent(data.toString(), k -> {
             ApiResposta r = api.get(Api.RG, EndpointsReceita.RG_FUNDAMENTACOES + "?data=" + k);
+            if (!r.ok()) {
+                // antes uma falha guardava a lista vazia no cache e as fundamentações sumiam até a limpeza
+                throw new ErroNegocio("Não foi possível obter a fundamentação legal da calculadora oficial: "
+                        + J.str(api.json(r), "detail"));
+            }
             Map<String, String> m = new LinkedHashMap<>();
-            if (r.ok()) {
-                for (Object o : api.jsonLista(r)) {
-                    String cod = J.str(o, "codigoClassificacaoTributaria");
-                    String texto = J.str(o, "textoCurto");
-                    String detalhe = J.str(o, "texto");
-                    String valor = texto == null ? "" : texto;
-                    if (detalhe != null && !detalhe.isBlank() && !detalhe.equalsIgnoreCase(valor)) {
-                        valor += (valor.isEmpty() ? "" : " - ") + detalhe;
-                    }
-                    m.merge(cod, valor, (a, b) -> a.contains(b) ? a : a + "; " + b);
+            for (Object o : api.jsonLista(r)) {
+                String cod = J.str(o, "codigoClassificacaoTributaria");
+                String texto = J.str(o, "textoCurto");
+                String detalhe = J.str(o, "texto");
+                String valor = texto == null ? "" : texto;
+                if (detalhe != null && !detalhe.isBlank() && !detalhe.equalsIgnoreCase(valor)) {
+                    valor += (valor.isEmpty() ? "" : " - ") + detalhe;
                 }
+                m.merge(cod, valor, (a, b) -> a.contains(b) ? a : a + "; " + b);
             }
             return m;
         });
@@ -231,7 +274,7 @@ public class CatalogoService {
             if (c == null) {
                 continue; // classificação não vigente na data
             }
-            especificas.add(candidata(c, v, fund, tipoDfe));
+            especificas.add(candidata(c, v, fund, tipoDfe, data));
         }
         especificas.sort(ORDEM);
 
@@ -243,7 +286,7 @@ public class CatalogoService {
             if (comAnexo.contains(cod) || !nomenclatura.contains(tipo.name())) {
                 continue;
             }
-            Candidata cand = candidata(c, null, fund, tipoDfe);
+            Candidata cand = candidata(c, null, fund, tipoDfe, data);
             if (!cand.dfeCompativel()) {
                 continue;
             }
@@ -258,7 +301,7 @@ public class CatalogoService {
 
         List<String> obs = new ArrayList<>();
         if (tipo == Tipo.NCM && COMBUSTIVEIS.stream().anyMatch(codigo::startsWith)) {
-            obs.add("Combustível possivelmente sujeito ao regime monofásico do IBS/CBS (LC 214/2025, arts. 172 e "
+            obs.add(ORIENTACAO_HUB + "Combustível possivelmente sujeito ao regime monofásico do IBS/CBS (LC 214/2025, arts. 172 e "
                     + "seguintes): a base oficial não vincula combustíveis por NCM. Avalie 620001 (produtor/importador), "
                     + "620006 (tributação cobrada anteriormente) e as demais classificações 620xxx.");
         }
@@ -283,12 +326,17 @@ public class CatalogoService {
             .thenComparing(Candidata::cClassTrib);
 
     /** Monta a candidata a partir do registro da API (e do vínculo de anexo, se houver). */
-    public Candidata candidata(Map<String, Object> c, Vinculo v, Map<String, String> fund, Integer tipoDfe) {
+    public Candidata candidata(Map<String, Object> c, Vinculo v, Map<String, String> fund, Integer tipoDfe,
+            LocalDate data) {
         String cod = J.str(c, "codigo");
         String cst = cod.substring(0, 3);
         String descricao = J.str(c, "descricao");
         Categoria cat = categoria(cst, descricao, v != null);
-        boolean condicional = cat == Categoria.REGIME_ESPECIAL || cat == Categoria.OPERACAO
+        // condicional (fora da sugestão principal) quando a API oficial diz que depende de quem vende ou compra
+        // (por-atores) ou quando a classificação depende de requisito que a API não modela (regime, evento, local)
+        Set<String> comuns = classificacoesComuns(tipoDfe, data);
+        boolean condicional = comuns != null && !comuns.contains(cod)
+                || cat == Categoria.REGIME_ESPECIAL || cat == Categoria.OPERACAO
                 || cat == Categoria.BENEFICIO_ATIVIDADE || CONDICIONAL.matcher(String.valueOf(descricao)).find();
         return new Candidata(cod, cst, descricao, J.str(c, "descricaoTratamentoTributario"),
                 J.num(c, "percentualReducaoCbs"), J.num(c, "percentualReducaoIbsUf"), J.num(c, "percentualReducaoIbsMun"),

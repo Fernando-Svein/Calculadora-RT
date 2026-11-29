@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
+import br.com.escritorio.hubfiscal.empresa.EmpresaService;
 import br.com.escritorio.hubfiscal.excel.Planilha;
 import br.com.escritorio.hubfiscal.excel.Planilha.Coluna;
 import br.com.escritorio.hubfiscal.excel.VendasExcel;
@@ -67,7 +68,7 @@ public final class AuditoriaExcel {
             String rotCen = cen ? String.valueOf(r.cenarioCbs.get("rotulo")) : "";
             List<Coluna> cols = new ArrayList<>(List.of(Coluna.texto("Status", 18), Coluna.texto("Documento", 7),
                     Coluna.texto("Número", 10), Coluna.texto("Emissão", 11), Coluna.texto("Chave", 46),
-                    Coluna.texto("Emitente", 30), Coluna.texto("CNPJ emitente", 17), Coluna.texto("Destinatário", 30),
+                    Coluna.texto("Emitente", 30), Coluna.texto("CNPJ emitente", 19), Coluna.texto("Destinatário", 30),
                     Coluna.numero("Item"), Coluna.texto("Código", 14), Coluna.texto("Descrição", 36),
                     Coluna.texto("NCM/NBS", 11), Coluna.texto("CFOP", 6), Coluna.texto("CST", 6),
                     Coluna.texto("cClassTrib", 9),
@@ -82,12 +83,12 @@ public final class AuditoriaExcel {
                     Coluna.moeda("vIBSUF XML"), Coluna.moeda("vIBSUF calc."),
                     Coluna.percentual("pIBSMun XML"), Coluna.percentual("pIBSMun calc."),
                     Coluna.moeda("vIBSMun XML"), Coluna.moeda("vIBSMun calc."),
-                    Coluna.texto("Diferenças", 50), Coluna.texto("Mensagens", 60),
+                    Coluna.textoLongo("Diferenças", 50), Coluna.textoLongo("Mensagens", 60),
                     Coluna.texto("Memória de cálculo (CBS)", 60), Coluna.texto("Arquivo", 30)));
             List<Object[]> linhas = new ArrayList<>();
             for (LinhaAuditoria l : r.linhas) {
                 List<Object> v = new ArrayList<>(java.util.Arrays.asList(l.statusRotulo, l.origem, l.numero, l.emissao, l.chave,
-                        l.emitenteNome, l.emitenteCnpj, l.destinatario, l.nItem, l.codigo, l.descricao, l.ncmNbs, l.cfop, l.cst,
+                        l.emitenteNome, EmpresaService.formatarCnpj(l.emitenteCnpj), l.destinatario, l.nItem, l.codigo, l.descricao, l.ncmNbs, l.cfop, l.cst,
                         l.cClassTrib, l.xmlVBC, l.calcVBCComponentes, l.xmlPCBS, l.calcPCBS, l.xmlVCBS, l.calcVCBS));
                 if (cen) {
                     v.add(l.cenPCBS);

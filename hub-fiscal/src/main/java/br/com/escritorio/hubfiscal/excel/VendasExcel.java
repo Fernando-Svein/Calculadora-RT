@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import br.com.escritorio.hubfiscal.empresa.EmpresaService;
 import br.com.escritorio.hubfiscal.excel.Planilha.Coluna;
 import br.com.escritorio.hubfiscal.importacao.VendasPorNcm;
 import br.com.escritorio.hubfiscal.importacao.VendasPorNcm.Linha;
@@ -36,7 +37,7 @@ public final class VendasExcel {
         if (v == null) {
             return;
         }
-        List<Coluna> cols = List.of(Coluna.texto("Empresa", 30), Coluna.texto("CNPJ", 17), Coluna.texto("NCM/NBS", 11),
+        List<Coluna> cols = List.of(Coluna.texto("Empresa", 30), Coluna.texto("CNPJ", 19), Coluna.texto("NCM/NBS", 11),
                 Coluna.texto("Descrição", 50), Coluna.numero("Itens"), Coluna.numero("Quantidade"), Coluna.texto("Unidade", 8),
                 Coluna.moeda("Valor dos produtos"), Coluna.moeda("Descontos"), Coluna.moeda("Valor vendido (líquido)"),
                 Coluna.numero("% da empresa"));
@@ -49,7 +50,7 @@ public final class VendasExcel {
                 linhas.add(subtotal(v, atual));
             }
             atual = emp;
-            linhas.add(new Object[] { l.empresaNome(), l.empresaCnpj(), l.ncm() == null ? "(sem NCM)" : l.ncm(), l.descricao(),
+            linhas.add(new Object[] { l.empresaNome(), EmpresaService.formatarCnpj(String.valueOf(l.empresaCnpj())), l.ncm() == null ? "(sem NCM)" : l.ncm(), l.descricao(),
                     l.itens(), l.quantidade(), l.unidade(), l.valorBruto(), l.descontos(), l.valorLiquido(), l.percentual() });
         }
         if (variasEmpresas && atual != null) {
@@ -62,7 +63,7 @@ public final class VendasExcel {
 
     private static Object[] subtotal(VendasPorNcm.Resumo v, String cnpj) {
         TotalEmpresa t = v.empresas().stream().filter(e -> String.valueOf(e.empresaCnpj()).equals(cnpj)).findFirst().orElseThrow();
-        return new Object[] { "Subtotal – " + t.empresaNome(), t.empresaCnpj(), null, t.ncms() + " NCM/NBS", t.itens(), null, null,
+        return new Object[] { "Subtotal – " + t.empresaNome(), EmpresaService.formatarCnpj(String.valueOf(t.empresaCnpj())), null, t.ncms() + " NCM/NBS", t.itens(), null, null,
                 t.valorBruto(), t.descontos(), t.valorLiquido(), null };
     }
 

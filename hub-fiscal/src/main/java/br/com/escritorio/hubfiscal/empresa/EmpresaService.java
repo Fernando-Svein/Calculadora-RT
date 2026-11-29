@@ -413,7 +413,8 @@ public class EmpresaService {
         return resto < 2 ? 0 : 11 - resto;
     }
 
-    static String formatarCnpj(String c) {
+    /** 00.000.000/0000-00 (outros tamanhos voltam como vieram). */
+    public static String formatarCnpj(String c) {
         return c != null && c.length() == 14
                 ? c.substring(0, 2) + "." + c.substring(2, 5) + "." + c.substring(5, 8) + "/" + c.substring(8, 12) + "-" + c.substring(12)
                 : c;

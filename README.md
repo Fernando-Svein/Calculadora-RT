@@ -97,6 +97,10 @@ abre a imagem e regrava como um PNG novo, reduzido para no máximo 640 × 320 px
   item são enviados à calculadora do Regime Geral (NCM/NBS + CST + cClassTrib + modelo, base de teste 100,00). A planilha
   mostra "Aceita" ou "Rejeitada" com o código do erro oficial; rejeição do cClassTrib das notas deixa o item Divergente, e
   da sugestão, Revisar. A coluna "O que revisar" diz o que corrigir ou decidir em cada item.
+- **Planilha para o ERP** (botão próprio no resultado da classificação, separado da planilha principal): uma linha por
+  produto × CFOP × classificação usada nas saídas, com a situação de cada uma — Pronto (aceito pela calculadora oficial,
+  traz o CST e o cClassTrib a parametrizar), Corrigir, Decidir ou Conferir operação (CFOP de remessa, transferência ou
+  bonificação com outra classificação). Só as linhas Pronto devem ir para o ERP sem análise.
 - **Auditor com cenário TCU**: a CBS de cada item aparece calculada com a alíquota oficial (0,9% em 2026) e com a do cenário
   (11,3%), lado a lado, na tela e no Excel; o status OK/Divergente segue a alíquota oficial.
 - **Base das calculadoras**: o topo mostra a data da última atualização da base e a da próxima verificação diária (timer

@@ -67,7 +67,8 @@
         msgProcessando: 'Arquivos enviados. Classificando os itens na base oficial...',
         mostrar(res, d) {
           res.innerHTML = `<div class="card"><div class="card-cab"><h2>Resultado – ${d.totalItens} item(ns)</h2>
-              <div class="acoes"><button class="btn btn-verde" data-xlsx>${Hub.icone('baixar')} Baixar planilha Excel</button></div></div>
+              <div class="acoes"><button class="btn btn-verde" data-xlsx>${Hub.icone('baixar')} Baixar planilha Excel</button>
+                <button class="btn btn-sec" data-erp title="Uma linha por produto, CFOP e classificação, com o que está pronto para parametrizar no ERP">${Hub.icone('baixar')} Planilha para o ERP</button></div></div>
             ${(d.contribuintes || []).length ? `<p>${d.contribuintes.map(esc).join('<br>')}</p>` : ''}
             <p class="sutil">Vigência considerada: ${fmt.data(d.dataReferencia)} · gerado em ${esc(d.geradoEm)}. Clique num item para ver as alternativas.</p>
             ${d.conferenciaOficial ? `<p class="sutil">${esc(d.conferenciaOficial)}</p>` : ''}
@@ -93,6 +94,7 @@
           });
           Hub.contadoresStatus(res.querySelector('[data-cont]'), d.contagemStatus, ROTULOS, tab);
           res.querySelector('[data-xlsx]').onclick = () => Hub.baixarUrl(`/hub/lote/classificacao/${d.id}/excel`, 'classificacao.xlsx');
+          res.querySelector('[data-erp]').onclick = () => Hub.baixarUrl(`/hub/lote/classificacao/${d.id}/parametrizacao`, 'parametrizacao-erp.xlsx');
           Hub.vendasPorNcm(res, d.vendasPorNcm);
         },
       });

@@ -24,6 +24,7 @@ import br.com.escritorio.hubfiscal.auditoria.AuditoriaService;
 import br.com.escritorio.hubfiscal.auditoria.ResultadoAuditoria;
 import br.com.escritorio.hubfiscal.classificacao.ClassificacaoExcel;
 import br.com.escritorio.hubfiscal.classificacao.ClassificacaoService;
+import br.com.escritorio.hubfiscal.classificacao.ParametrizacaoExcel;
 import br.com.escritorio.hubfiscal.classificacao.ResultadoClassificacao;
 import br.com.escritorio.hubfiscal.empresa.EmpresaService;
 import br.com.escritorio.hubfiscal.importacao.ImportacaoService;
@@ -112,6 +113,13 @@ public class LoteController {
     public ResponseEntity<byte[]> excelClassificacao(@PathVariable String id, @AuthenticationPrincipal UsuarioSessao usuario) {
         ResultadoClassificacao r = store.obter(id, ResultadoClassificacao.class, usuario.id());
         return arquivo(ClassificacaoExcel.gerar(r), "classificacao-cclasstrib");
+    }
+
+    /** Planilha para parametrizar o ERP (produto × CFOP × classificação), separada da planilha da classificação. */
+    @GetMapping("/classificacao/{id}/parametrizacao")
+    public ResponseEntity<byte[]> parametrizacaoErp(@PathVariable String id, @AuthenticationPrincipal UsuarioSessao usuario) {
+        ResultadoClassificacao r = store.obter(id, ResultadoClassificacao.class, usuario.id());
+        return arquivo(ParametrizacaoExcel.gerar(r), "parametrizacao-erp");
     }
 
     /** Auditoria do grupo IBS/CBS das notas (recalcula na calculadora oficial). */

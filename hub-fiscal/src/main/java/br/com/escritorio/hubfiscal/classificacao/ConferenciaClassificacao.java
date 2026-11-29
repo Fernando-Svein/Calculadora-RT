@@ -83,6 +83,7 @@ class ConferenciaClassificacao {
             ConferenciaOficial.Resultado sugerido = sugeridas.containsKey(l) ? r.get(sugeridas.get(l)) : null;
             if (atual != null) {
                 l.oficialAtual = atual.rotulo();
+                l.oficialPorPar.put(atuais.get(l).cst() + "/" + atuais.get(l).cClassTrib(), atual.rotulo());
                 if (atual.situacao() == ConferenciaOficial.Situacao.REJEITADA
                         && l.status != StatusClassificacao.DIVERGENTE) {
                     l.revisar = "A calculadora oficial rejeitou o cClassTrib " + l.cClassTribAtual + " usado nas notas: "
@@ -98,6 +99,9 @@ class ConferenciaClassificacao {
             }
             for (ConferenciaOficial.Combinacao c : outros.getOrDefault(l, List.of())) {
                 ConferenciaOficial.Resultado x = r.get(c);
+                if (x != null) {
+                    l.oficialPorPar.put(c.cst() + "/" + c.cClassTrib(), x.rotulo());
+                }
                 if (x != null && x.situacao() == ConferenciaOficial.Situacao.REJEITADA) {
                     String texto = "Nas notas também aparece CST " + c.cst() + " com cClassTrib " + c.cClassTrib()
                             + ", rejeitado pela calculadora oficial: " + x.mensagem();

@@ -24,10 +24,13 @@
         <div data-res></div>`;
       const loc = comp.seletorMunicipio(el.querySelector('[data-loc]'), { uf: 'SP', obrigatorio: false });
       const res = el.querySelector('[data-res]');
+      const campoData = el.querySelector('[data-data]');
       el.querySelector('[data-consultar]').onclick = consultar;
 
       async function consultar() {
-        const data = el.querySelector('[data-data]').value;
+        // a primeira consulta espera a lista de municípios; se o usuário já trocou de tela, não há o que atualizar
+        if (!campoData.isConnected) return;
+        const data = campoData.value;
         const v = loc.valor();
         Hub.carregando(res);
         const pedidos = [api.get(api.rg(`${DA}/aliquota-uniao?data=${data}`))];

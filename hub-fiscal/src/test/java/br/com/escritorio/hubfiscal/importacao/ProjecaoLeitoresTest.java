@@ -82,6 +82,9 @@ class ProjecaoLeitoresTest {
                 .apuracoes().get(YearMonth.of(2025, 9));
         assertEquals(0, BigDecimal.ZERO.compareTo(b.icms), "saldo credor: nada a recolher");
         assertEquals(0, new BigDecimal("937116.18").compareTo(b.icmsSaldoCredor));
+        assertEquals(0, new BigDecimal("617.31").compareTo(b.icmsDebitos));
+        assertEquals(0, new BigDecimal("61713.18").compareTo(b.icmsCreditos));
+        assertEquals(0, new BigDecimal("876020.31").compareTo(b.icmsSaldoAnterior));
     }
 
     @Test

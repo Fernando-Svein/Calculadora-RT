@@ -196,6 +196,9 @@ public class ProjecaoController {
             x.put("icmsSt", a == null ? null : a.icmsSt);
             x.put("icmsDifal", a == null ? null : a.icmsDifal);
             x.put("icmsSaldoCredor", a == null ? null : a.icmsSaldoCredor);
+            x.put("icmsDebitos", a == null ? null : a.icmsDebitos);
+            x.put("icmsCreditos", a == null ? null : a.icmsCreditos);
+            x.put("icmsSaldoAnterior", a == null ? null : a.icmsSaldoAnterior);
             x.put("receitaBruta", a == null ? null : a.receitaBruta);
             meses.add(x);
         }

@@ -24,14 +24,24 @@
     : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12));
   const nomeMes = (aaaaMm) => { const m = Number(String(aaaaMm).substring(5, 7)); return m ? `${MESES[m - 1]}/${String(aaaaMm).substring(0, 4)}` : aaaaMm; };
   const valorCampo = (v) => (v === null || v === undefined ? '' : fmt.valor(v));
-  /** Composição do ICMS lido do SPED (próprio, ST, DIFAL/FCP) e o saldo credor, que explica um ICMS próprio zerado. */
+  /**
+   * Linha embaixo do mês com a composição do ICMS lido do SPED (próprio, ST, DIFAL/FCP) e, com saldo credor, a apuração
+   * do E110 que explica o ICMS próprio zerado. Linha própria (colspan) para não alargar a coluna do campo.
+   */
   function detalheIcms(m) {
-    if (m.icms === null || m.icms === undefined) return '<div class="proj-nota">sem a EFD ICMS/IPI do mês</div>';
+    const linha = (t) => `<tr class="linha-nota"><td colspan="8"><div class="proj-nota">ICMS de ${esc(nomeMes(m.mes))}: ${esc(t)}</div></td></tr>`;
+    if (m.icms === null || m.icms === undefined) return linha('sem a EFD ICMS/IPI do mês – digite o valor se houver.');
     const partes = [['próprio', m.icmsProprio], ['ST', m.icmsSt], ['DIFAL/FCP', m.icmsDifal]]
       .filter(([, v]) => Number(v || 0) !== 0).map(([t, v]) => `${t} ${fmt.valor(v)}`);
-    const credor = Number(m.icmsSaldoCredor || 0) > 0 ? `saldo credor ${fmt.valor(m.icmsSaldoCredor)} a transportar` : '';
-    const texto = [partes.length > 1 ? partes.join(' + ') : '', credor].filter(Boolean).join(' · ');
-    return texto ? `<div class="proj-nota">${esc(texto)}</div>` : '';
+    const textos = [];
+    if (Number(m.icmsSaldoCredor || 0) > 0) {
+      // ICMS próprio zerado: a apuração do E110 mostra que o zero não é erro de leitura
+      textos.push(`apuração própria: débitos ${fmt.valor(m.icmsDebitos)} − créditos e ajustes ${fmt.valor(m.icmsCreditos)}`
+        + (Number(m.icmsSaldoAnterior || 0) > 0 ? ` − saldo credor anterior ${fmt.valor(m.icmsSaldoAnterior)}` : '')
+        + ` = saldo credor de ${fmt.valor(m.icmsSaldoCredor)} (nada a recolher)`);
+    }
+    if (partes.length > 1 || (partes.length === 1 && textos.length)) textos.push(`a recolher: ${partes.join(' + ')}`);
+    return textos.length ? linha(textos.join(' · ')) : '';
   }
 
   /** Acompanha o andamento no servidor enquanto a requisição não responde; devolve a função que para. */
@@ -136,14 +146,18 @@
       <h4 class="u-m-14-0-6">Movimento e tributos atuais por mês</h4>
       <p class="sutil u-m-0-0-12">Valores das operações lidos das notas (com ICMS). PIS e Cofins vêm da EFD Contribuições (M200/M600); o ICMS a recolher
         vem da EFD ICMS/IPI: próprio com débitos especiais (E110), ST (E210) e DIFAL/FCP (E310). Confira e corrija se precisar – é a carga atual da comparação.</p>
+      ${d.meses.some((m) => Number(m.icmsSaldoCredor || 0) > 0) ? `<div class="aviso">Há mês com ICMS próprio zerado por saldo credor (apuração embaixo do valor).
+        Se a empresa paga ICMS por guia fora da apuração – antecipação na entrada, por exemplo – digite no campo o valor pago no mês.
+        O ICMS entra igual na carga atual e na do cenário: muda o total do estudo, não a diferença.</div>` : ''}
       <div class="tabela-wrap u-maxh-none"><table class="tab tab-proj"><thead><tr><th>Mês</th><th class="num">Vendas</th><th class="num">Devoluções</th>
         <th class="num">Compras</th><th class="num">Compras do Simples</th><th class="num">PIS</th><th class="num">Cofins</th><th class="num">ICMS</th></tr></thead><tbody>
         ${d.meses.map((m) => `<tr data-mes="${esc(m.mes)}"><td>${esc(nomeMes(m.mes))}</td>
           <td class="num">${fmt.valor(m.vendas)}</td><td class="num">${fmt.valor(m.devolucoesVenda)}</td><td class="num">${fmt.valor(m.compras)}</td>
           <td class="num">${fmt.valor(m.comprasSimples)}</td>
-          <td><input class="inp-valor" data-ap="pis" value="${valorCampo(m.pis)}" aria-label="PIS de ${esc(nomeMes(m.mes))}"></td>
-          <td><input class="inp-valor" data-ap="cofins" value="${valorCampo(m.cofins)}" aria-label="Cofins de ${esc(nomeMes(m.mes))}"></td>
-          <td><input class="inp-valor" data-ap="icms" value="${valorCampo(m.icms)}" aria-label="ICMS de ${esc(nomeMes(m.mes))}">${detalheIcms(m)}</td></tr>`).join('')}
+          <td class="num"><input class="inp-valor" data-ap="pis" value="${valorCampo(m.pis)}" aria-label="PIS de ${esc(nomeMes(m.mes))}"></td>
+          <td class="num"><input class="inp-valor" data-ap="cofins" value="${valorCampo(m.cofins)}" aria-label="Cofins de ${esc(nomeMes(m.mes))}"></td>
+          <td class="num"><input class="inp-valor" data-ap="icms" value="${valorCampo(m.icms)}" aria-label="ICMS de ${esc(nomeMes(m.mes))}"></td></tr>
+          ${detalheIcms(m)}`).join('')}
       </tbody></table></div>
 
       <h4 class="u-m-14-0-6">Despesas do balancete que geram crédito</h4>

@@ -447,6 +447,9 @@ public class ImportacaoProjecao {
             destino.icmsSt = a.icmsSt;
             destino.icmsDifal = a.icmsDifal;
             destino.icmsSaldoCredor = a.icmsSaldoCredor;
+            destino.icmsDebitos = a.icmsDebitos;
+            destino.icmsCreditos = a.icmsCreditos;
+            destino.icmsSaldoAnterior = a.icmsSaldoAnterior;
         }
         if (a.receitaBruta != null) {
             destino.receitaBruta = Valores.zeroSeNulo(destino.receitaBruta).add(a.receitaBruta);

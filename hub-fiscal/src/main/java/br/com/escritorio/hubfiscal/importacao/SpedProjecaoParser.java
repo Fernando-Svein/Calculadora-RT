@@ -47,6 +47,12 @@ public final class SpedProjecaoParser {
         public BigDecimal icmsDifal;
         /** E110: saldo credor a transportar (VL_SLD_CREDOR_TRANSPORTAR): explica um ICMS próprio zerado. */
         public BigDecimal icmsSaldoCredor;
+        /** E110: débitos (VL_TOT_DEBITOS + ajustes e estornos de crédito), para explicar o valor a recolher. */
+        public BigDecimal icmsDebitos;
+        /** E110: créditos (VL_TOT_CREDITOS + ajustes, como antecipações, e estornos de débito). */
+        public BigDecimal icmsCreditos;
+        /** E110: saldo credor do período anterior (VL_SLD_CREDOR_ANT). */
+        public BigDecimal icmsSaldoAnterior;
         /** Receita bruta da EFD Contribuições (M210), para a conciliação com as vendas. */
         public BigDecimal receitaBruta;
 
@@ -270,6 +276,9 @@ public final class SpedProjecaoParser {
                             Apuracao a = apuracoes.computeIfAbsent(mesArquivo, k -> new Apuracao());
                             a.somarIcms("proprio", Valores.zeroSeNulo(dec(f, 13, foraDoLeiaute))
                                     .add(Valores.zeroSeNulo(dec(f, 15, foraDoLeiaute))));
+                            a.icmsDebitos = Valores.zeroSeNulo(a.icmsDebitos).add(somar(f, foraDoLeiaute, 2, 3, 4, 5));
+                            a.icmsCreditos = Valores.zeroSeNulo(a.icmsCreditos).add(somar(f, foraDoLeiaute, 6, 7, 8, 9));
+                            a.icmsSaldoAnterior = Valores.zeroSeNulo(a.icmsSaldoAnterior).add(somar(f, foraDoLeiaute, 10));
                             BigDecimal credor = dec(f, 14, foraDoLeiaute);
                             if (credor != null && credor.signum() > 0) {
                                 a.icmsSaldoCredor = Valores.zeroSeNulo(a.icmsSaldoCredor).add(credor);
@@ -288,10 +297,7 @@ public final class SpedProjecaoParser {
                     // |E310|IND_MOV|...|VL_RECOL_DIFAL(10)|VL_SLD_CRED_TRANSP(11)|DEB_ESP_DIFAL(12)|...|VL_RECOL_FCP(20)|...|DEB_ESP_FCP(22)|
                     case "E310" -> {
                         if (mesArquivo != null) {
-                            BigDecimal v = BigDecimal.ZERO;
-                            for (int i : new int[] { 10, 12, 20, 22 }) {
-                                v = v.add(Valores.zeroSeNulo(dec(f, i, foraDoLeiaute)));
-                            }
+                            BigDecimal v = somar(f, foraDoLeiaute, 10, 12, 20, 22);
                             if (v.signum() != 0) {
                                 apuracoes.computeIfAbsent(mesArquivo, k -> new Apuracao()).somarIcms("difal", v);
                             }
@@ -399,6 +405,14 @@ public final class SpedProjecaoParser {
 
     private static BigDecimal dec(String[] f, int i, int[] foraDoLeiaute) {
         return SpedParser.decimalSped(SpedParser.campo(f, i), foraDoLeiaute);
+    }
+
+    private static BigDecimal somar(String[] f, int[] foraDoLeiaute, int... campos) {
+        BigDecimal v = BigDecimal.ZERO;
+        for (int i : campos) {
+            v = v.add(Valores.zeroSeNulo(dec(f, i, foraDoLeiaute)));
+        }
+        return v;
     }
 
     private static void poe(Map<String, BigDecimal> c, String chave, BigDecimal v) {

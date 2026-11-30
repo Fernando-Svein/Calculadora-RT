@@ -128,56 +128,71 @@ public final class ClassificacaoExcel {
         return r.linhas.stream().filter(l -> PENDENTES.contains(l.status)).count();
     }
 
+    /**
+     * Colunas iniciais comuns às abas Pendências e Classificação, na ordem pedida pelo escritório: identificação do item,
+     * classificação atual × sugerida, resultado da calculadora oficial e o valor.
+     */
+    private static List<Coluna> colunasPrincipais() {
+        return List.of(Coluna.texto("Empresa", 26), Coluna.texto("Código do item", 14),
+                Coluna.textoLongo("Descrição do item", 36), Coluna.texto("NCM/NBS", 11), Coluna.texto("CST atual", 8),
+                Coluna.texto("cClassTrib atual", 10), Coluna.texto("cClassTrib sugerido", 10),
+                Coluna.texto("Alternativas do anexo", 24), Coluna.resultado("Calculadora oficial (atual)", 30),
+                Coluna.moeda("Valor total"));
+    }
+
+    private static Object[] valoresPrincipais(LinhaClassificacao l) {
+        return new Object[] { l.donoNome, l.codigo, l.descricao, l.nomenclatura, l.cstAtual, l.cClassTribAtual,
+                l.cClassTribSugerido, alternativas(l), l.oficialAtual, l.valorTotal };
+    }
+
+    /** Status (colorido) logo depois das colunas principais. */
+    private static final int COLUNA_STATUS = 10;
+    /** Empresa, código e descrição ficam visíveis ao rolar a planilha para o lado. */
+    private static final int COLUNAS_FIXAS = 3;
+
+    private static Object[] juntar(Object[] a, Object... b) {
+        Object[] r = java.util.Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, r, a.length, b.length);
+        return r;
+    }
+
     private static void pendencias(Planilha p, ResultadoClassificacao r) {
-        List<Coluna> cols = List.of(
-                Coluna.texto("Status", 16), Coluna.textoLongo("O que revisar", 60), Coluna.texto("Empresa", 26),
-                Coluna.texto("Código do item", 14), Coluna.textoLongo("Descrição do item", 36),
-                Coluna.texto("NCM/NBS", 11), Coluna.moeda("Valor total"), Coluna.texto("CST atual", 8),
-                Coluna.texto("cClassTrib atual", 10), Coluna.resultado("Calculadora oficial (atual)", 30),
-                Coluna.texto("cClassTrib sugerido", 10), Coluna.resultado("Calculadora oficial (sugerido)", 30),
-                Coluna.texto("Alternativas do anexo", 24));
+        List<Coluna> cols = new ArrayList<>(colunasPrincipais());
+        cols.addAll(List.of(Coluna.texto("Status", 16), Coluna.textoLongo("O que revisar", 60),
+                Coluna.resultado("Calculadora oficial (sugerido)", 30)));
         List<Object[]> linhas = r.linhas.stream()
                 .filter(l -> PENDENTES.contains(l.status))
                 .sorted(Comparator.comparingInt((LinhaClassificacao l) -> PENDENTES.indexOf(l.status))
                         .thenComparing(l -> l.valorTotal, Comparator.reverseOrder()))
-                .map(l -> new Object[] { l.statusRotulo, l.revisar, l.donoNome, l.codigo, l.descricao, l.nomenclatura,
-                        l.valorTotal, l.cstAtual, l.cClassTribAtual, l.oficialAtual, l.cClassTribSugerido,
-                        l.oficialSugerido, alternativas(l) })
+                .map(l -> juntar(valoresPrincipais(l), l.statusRotulo, l.revisar, l.oficialSugerido))
                 .collect(Collectors.toCollection(ArrayList::new));
         if (linhas.isEmpty()) {
-            linhas.add(new Object[] { "", "Nenhuma pendência: todos os itens estão conferidos ou com sugestão de "
+            linhas.add(new Object[] { "Nenhuma pendência: todos os itens estão conferidos ou com sugestão de "
                     + "tributação integral." });
         }
-        p.abaTabela("Pendências", cols, linhas, 0);
+        p.abaTabela("Pendências", cols, linhas, COLUNA_STATUS, COLUNAS_FIXAS);
     }
 
     private static void classificacao(Planilha p, ResultadoClassificacao r) {
-        List<Coluna> cols = List.of(
-                Coluna.texto("Status", 16), Coluna.textoLongo("O que revisar", 60), Coluna.texto("CNPJ", 19),
-                Coluna.texto("Empresa", 28), Coluna.texto("Código do item", 16),
-                Coluna.textoLongo("Descrição do item", 40), Coluna.texto("Tipo do item (SPED)", 22),
-                Coluna.texto("Nomenclatura", 8), Coluna.texto("NCM/NBS", 11),
+        List<Coluna> cols = new ArrayList<>(colunasPrincipais());
+        cols.addAll(List.of(Coluna.texto("Status", 16), Coluna.textoLongo("O que revisar", 60),
+                Coluna.resultado("Calculadora oficial (sugerido)", 30), Coluna.texto("CNPJ", 19),
+                Coluna.texto("Tipo do item (SPED)", 22), Coluna.texto("Nomenclatura", 8),
                 Coluna.texto("Descrição NCM/NBS", 50), Coluna.texto("Imposto Seletivo", 9),
-                Coluna.texto("Origem", 22), Coluna.texto("CFOPs de saída", 14), Coluna.moeda("Valor total"),
-                Coluna.texto("CST atual", 8), Coluna.texto("cClassTrib atual", 10),
-                Coluna.resultado("Calculadora oficial (atual)", 30),
-                Coluna.texto("CST sugerido", 8), Coluna.texto("cClassTrib sugerido", 10),
-                Coluna.resultado("Calculadora oficial (sugerido)", 30),
+                Coluna.texto("Origem", 22), Coluna.texto("CFOPs de saída", 14), Coluna.texto("CST sugerido", 8),
                 Coluna.textoLongo("Descrição do cClassTrib sugerido", 45), Coluna.texto("Tratamento", 20),
                 Coluna.texto("Anexo LC 214/2025", 45), Coluna.texto("Fundamentação", 30),
-                Coluna.texto("Alternativas do anexo", 30),
                 Coluna.textoLongo("Outras possibilidades (dependem da atividade)", 40),
-                Coluna.textoLongo("Observações", 60));
+                Coluna.textoLongo("Observações", 60)));
         List<Object[]> linhas = new ArrayList<>();
         for (LinhaClassificacao l : r.linhas) {
-            linhas.add(new Object[] { l.statusRotulo, l.revisar, EmpresaService.formatarCnpj(l.donoCnpj), l.donoNome,
-                    l.codigo, l.descricao, l.tipoItemSped, l.tipoNomenclatura, l.nomenclatura, l.descricaoNomenclatura,
-                    l.impostoSeletivo ? "Sim" : "", l.origens, l.cfopsSaida, l.valorTotal, l.cstAtual,
-                    l.cClassTribAtual, l.oficialAtual, l.cstSugerido, l.cClassTribSugerido, l.oficialSugerido,
-                    l.descricaoSugerido, l.tratamentoSugerido, l.anexoSugerido, l.fundamentacaoSugerido,
-                    alternativas(l), String.join("\n", l.outrasPossibilidades), String.join("\n", l.observacoes) });
+            linhas.add(juntar(valoresPrincipais(l), l.statusRotulo, l.revisar, l.oficialSugerido,
+                    EmpresaService.formatarCnpj(l.donoCnpj), l.tipoItemSped, l.tipoNomenclatura, l.descricaoNomenclatura,
+                    l.impostoSeletivo ? "Sim" : "", l.origens, l.cfopsSaida, l.cstSugerido, l.descricaoSugerido,
+                    l.tratamentoSugerido, l.anexoSugerido, l.fundamentacaoSugerido,
+                    String.join("\n", l.outrasPossibilidades), String.join("\n", l.observacoes)));
         }
-        p.abaTabela("Classificação", cols, linhas, 0);
+        p.abaTabela("Classificação", cols, linhas, COLUNA_STATUS, COLUNAS_FIXAS);
     }
 
     private static void alternativas(Planilha p, ResultadoClassificacao r) {

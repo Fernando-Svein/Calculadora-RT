@@ -69,9 +69,48 @@ class ClassificacaoExcelTest {
         try (XSSFWorkbook wb = gerar()) {
             Sheet p = wb.getSheet("Pendências");
             assertEquals(3, p.getLastRowNum(), "cabeçalho + 3 pendências (o conferido fica de fora)");
-            assertEquals("D", texto(p, 1, 3), "divergente de maior valor primeiro");
-            assertEquals("C", texto(p, 2, 3));
-            assertEquals("B", texto(p, 3, 3), "revisar depois dos divergentes");
+            assertEquals("D", texto(p, 1, 1), "divergente de maior valor primeiro");
+            assertEquals("C", texto(p, 2, 1));
+            assertEquals("B", texto(p, 3, 1), "revisar depois dos divergentes");
+        }
+    }
+
+    /** Ordem pedida pelo escritório, igual nas abas Pendências e Classificação; as demais colunas vêm depois. */
+    private static final List<String> ORDEM = List.of("Empresa", "Código do item", "Descrição do item", "NCM/NBS",
+            "CST atual", "cClassTrib atual", "cClassTrib sugerido", "Alternativas do anexo", "Calculadora oficial (atual)",
+            "Valor total", "Status", "O que revisar", "Calculadora oficial (sugerido)");
+
+    @Test
+    void colunasNaOrdemDoEscritorio() throws IOException {
+        try (XSSFWorkbook wb = gerar()) {
+            for (String aba : List.of("Pendências", "Classificação")) {
+                Sheet sh = wb.getSheet(aba);
+                for (int i = 0; i < ORDEM.size(); i++) {
+                    assertEquals(ORDEM.get(i), texto(sh, 0, i), aba + ", coluna " + (i + 1));
+                }
+                // empresa, código e descrição continuam visíveis ao rolar para o lado
+                assertEquals(3, sh.getPaneInformation().getVerticalSplitLeftColumn(), aba + ": colunas congeladas");
+                assertEquals(1, sh.getPaneInformation().getHorizontalSplitTopRow(), aba + ": cabeçalho congelado");
+            }
+            assertEquals(13, wb.getSheet("Pendências").getRow(0).getLastCellNum());
+            assertEquals(27, wb.getSheet("Classificação").getRow(0).getLastCellNum(), "nenhuma coluna perdida");
+        }
+    }
+
+    @Test
+    void empresaChamadaTotalNaoViraLinhaDeTotal() throws IOException {
+        ResultadoClassificacao r = new ResultadoClassificacao();
+        r.dataReferencia = "2026-03-10";
+        r.geradoEm = "10/03/2026 10:00";
+        LinhaClassificacao l = linha("A", StatusClassificacao.REVISAR, "10.00", "Aceita");
+        l.donoNome = "TOTAL DISTRIBUIDORA LTDA";
+        r.linhas = new ArrayList<>(List.of(l));
+        r.totalItens = 1;
+        r.contagemStatus.putAll(StatusClassificacao.contagemZerada());
+        try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(ClassificacaoExcel.gerar(r)))) {
+            XSSFCell nome = wb.getSheet("Classificação").getRow(1).getCell(0);
+            assertEquals("TOTAL DISTRIBUIDORA LTDA", nome.getStringCellValue());
+            assertFalse(nome.getCellStyle().getFont().getBold(), "linha comum, não em negrito como total");
         }
     }
 
@@ -104,12 +143,13 @@ class ClassificacaoExcelTest {
     void classificacaoFormatadaParaLeitura() throws IOException {
         try (XSSFWorkbook wb = gerar()) {
             Sheet c = wb.getSheet("Classificação");
-            assertEquals("Status", texto(c, 0, 0));
-            assertEquals("O que revisar", texto(c, 0, 1));
-            assertEquals("12.345.678/0001-99", texto(c, 1, 2), "CNPJ formatado");
-            XSSFCell revisar = (XSSFCell) c.getRow(2).getCell(1);
+            assertEquals("Status", texto(c, 0, 10));
+            assertEquals("O que revisar", texto(c, 0, 11));
+            assertEquals("CNPJ", texto(c, 0, 13));
+            assertEquals("12.345.678/0001-99", texto(c, 1, 13), "CNPJ formatado");
+            XSSFCell revisar = (XSSFCell) c.getRow(2).getCell(11);
             assertTrue(revisar.getCellStyle().getWrapText(), "texto longo quebra na célula");
-            int colOficial = 16;
+            int colOficial = 8;
             assertEquals("Calculadora oficial (atual)", texto(c, 0, colOficial));
             XSSFCell rejeitada = null;
             XSSFCell aceita = null;
@@ -123,7 +163,7 @@ class ClassificacaoExcelTest {
             }
             assertEquals("FFB42318", rejeitada.getCellStyle().getFont().getXSSFColor().getARGBHex(), "rejeitada em vermelho");
             assertEquals("FF1E7B34", aceita.getCellStyle().getFont().getXSSFColor().getARGBHex(), "aceita em verde");
-            assertEquals(CellType.NUMERIC, c.getRow(1).getCell(13).getCellType(), "valor como número");
+            assertEquals(CellType.NUMERIC, c.getRow(1).getCell(9).getCellType(), "valor como número");
             assertFalse(c.getPrintSetup().getLandscape() == false, "impressão em paisagem");
         }
     }

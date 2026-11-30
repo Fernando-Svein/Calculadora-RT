@@ -443,6 +443,10 @@ public class ImportacaoProjecao {
         }
         if (a.icms != null) {
             destino.icms = a.icms;
+            destino.icmsProprio = a.icmsProprio;
+            destino.icmsSt = a.icmsSt;
+            destino.icmsDifal = a.icmsDifal;
+            destino.icmsSaldoCredor = a.icmsSaldoCredor;
         }
         if (a.receitaBruta != null) {
             destino.receitaBruta = Valores.zeroSeNulo(destino.receitaBruta).add(a.receitaBruta);

@@ -112,4 +112,29 @@ public class ResultadoProjecao {
     /** Lançamentos fora da projeção (remessas, transferências...) por CFOP. */
     public final Map<String, BigDecimal> foraPorCfop = new LinkedHashMap<>();
     public Map<String, String> arquivos = new LinkedHashMap<>();
+
+    /**
+     * Cópia só com o cenário pedido (o da aba aberta na tela), para o PDF e a planilha não misturarem os cenários.
+     * Id nulo ou desconhecido: o resultado inteiro.
+     */
+    public ResultadoProjecao apenas(String cenarioId) {
+        Cenario c = cenarioId == null ? null : cenarios.stream().filter(x -> cenarioId.equals(x.id)).findFirst().orElse(null);
+        if (c == null || cenarios.size() == 1) {
+            return this;
+        }
+        ResultadoProjecao r = new ResultadoProjecao();
+        r.id = id;
+        r.dadosId = dadosId;
+        r.geradoEm = geradoEm;
+        r.empresa.putAll(empresa);
+        r.periodoOrigem = periodoOrigem;
+        r.premissas.addAll(premissas);
+        r.avisos.addAll(avisos);
+        r.cenarios.add(c);
+        r.conciliacao.putAll(conciliacao);
+        r.estoque.putAll(estoque);
+        r.foraPorCfop.putAll(foraPorCfop);
+        r.arquivos = arquivos;
+        return r;
+    }
 }

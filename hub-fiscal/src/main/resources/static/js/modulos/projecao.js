@@ -24,6 +24,15 @@
     : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12));
   const nomeMes = (aaaaMm) => { const m = Number(String(aaaaMm).substring(5, 7)); return m ? `${MESES[m - 1]}/${String(aaaaMm).substring(0, 4)}` : aaaaMm; };
   const valorCampo = (v) => (v === null || v === undefined ? '' : fmt.valor(v));
+  /** Composição do ICMS lido do SPED (próprio, ST, DIFAL/FCP) e o saldo credor, que explica um ICMS próprio zerado. */
+  function detalheIcms(m) {
+    if (m.icms === null || m.icms === undefined) return '<div class="proj-nota">sem a EFD ICMS/IPI do mês</div>';
+    const partes = [['próprio', m.icmsProprio], ['ST', m.icmsSt], ['DIFAL/FCP', m.icmsDifal]]
+      .filter(([, v]) => Number(v || 0) !== 0).map(([t, v]) => `${t} ${fmt.valor(v)}`);
+    const credor = Number(m.icmsSaldoCredor || 0) > 0 ? `saldo credor ${fmt.valor(m.icmsSaldoCredor)} a transportar` : '';
+    const texto = [partes.length > 1 ? partes.join(' + ') : '', credor].filter(Boolean).join(' · ');
+    return texto ? `<div class="proj-nota">${esc(texto)}</div>` : '';
+  }
 
   /** Acompanha o andamento no servidor enquanto a requisição não responde; devolve a função que para. */
   function acompanhar(tarefa, st, barra) {
@@ -125,8 +134,8 @@
       <h4 class="u-m-14-0-6">Município da empresa (local das operações)</h4><div data-loc></div>
 
       <h4 class="u-m-14-0-6">Movimento e tributos atuais por mês</h4>
-      <p class="sutil u-m-0-0-12">Valores das operações lidos das notas (com ICMS). PIS, Cofins e ICMS a recolher vêm do SPED (M200/M600 e E110):
-        confira e corrija se precisar – é a carga atual da comparação.</p>
+      <p class="sutil u-m-0-0-12">Valores das operações lidos das notas (com ICMS). PIS e Cofins vêm da EFD Contribuições (M200/M600); o ICMS a recolher
+        vem da EFD ICMS/IPI: próprio com débitos especiais (E110), ST (E210) e DIFAL/FCP (E310). Confira e corrija se precisar – é a carga atual da comparação.</p>
       <div class="tabela-wrap u-maxh-none"><table class="tab tab-proj"><thead><tr><th>Mês</th><th class="num">Vendas</th><th class="num">Devoluções</th>
         <th class="num">Compras</th><th class="num">Compras do Simples</th><th class="num">PIS</th><th class="num">Cofins</th><th class="num">ICMS</th></tr></thead><tbody>
         ${d.meses.map((m) => `<tr data-mes="${esc(m.mes)}"><td>${esc(nomeMes(m.mes))}</td>
@@ -134,7 +143,7 @@
           <td class="num">${fmt.valor(m.comprasSimples)}</td>
           <td><input class="inp-valor" data-ap="pis" value="${valorCampo(m.pis)}" aria-label="PIS de ${esc(nomeMes(m.mes))}"></td>
           <td><input class="inp-valor" data-ap="cofins" value="${valorCampo(m.cofins)}" aria-label="Cofins de ${esc(nomeMes(m.mes))}"></td>
-          <td><input class="inp-valor" data-ap="icms" value="${valorCampo(m.icms)}" aria-label="ICMS de ${esc(nomeMes(m.mes))}"></td></tr>`).join('')}
+          <td><input class="inp-valor" data-ap="icms" value="${valorCampo(m.icms)}" aria-label="ICMS de ${esc(nomeMes(m.mes))}">${detalheIcms(m)}</td></tr>`).join('')}
       </tbody></table></div>
 
       <h4 class="u-m-14-0-6">Despesas do balancete que geram crédito</h4>
@@ -281,28 +290,28 @@
     return a ? `${Number(t.diferenca) > 0 ? '+' : ''}${fmt.num(Math.round((Number(t.diferenca) / a) * 10000) / 100)}%` : '–';
   }
 
+  /** Cada cenário na sua aba: só os valores do cenário aberto aparecem, e o PDF e a planilha saem só com ele. */
   function mostrarResultado(alvo, r) {
     const principal = r.cenarios.find((c) => c.substituiPisCofins) || r.cenarios[0];
+    let ativo = principal;
     alvo.innerHTML = `<div class="card"><div class="card-cab"><h2>3. Resultado da projeção</h2>
         <div class="acoes">
-          ${r.cenarios.length > 1 ? `<select class="sel-peq" data-pdf-cen aria-label="Cenário principal do estudo em PDF">
-            ${r.cenarios.map((c) => `<option value="${esc(c.id)}" ${c === principal ? 'selected' : ''}>Estudo: ${esc(c.rotulo)}</option>`).join('')}</select>` : ''}
           <button class="btn btn-peq" type="button" data-pdf>${Hub.icone('pdf')} Estudo em PDF</button>
           <button class="btn btn-sec btn-peq" type="button" data-xlsx>${Hub.icone('planilha')} Planilha Excel</button></div></div>
         <p class="sutil">${esc(r.empresa.nome || '')} · histórico ${esc(r.periodoOrigem)} · gerado em ${esc(r.geradoEm)}.
-          IBS e CBS calculados pela calculadora oficial da Receita.</p>
-        <div class="kpis">${r.cenarios.map((c) => `<div class="kpi ${c === principal ? 'destaque' : ''}"><small>${esc(c.rotulo)}</small>
-          <strong>${fmt.moeda(c.total.cargaCenario)}</strong><small>atual ${fmt.moeda(c.total.cargaAtual)} · diferença ${fmt.moeda(c.total.diferenca)} (${variacao(c.total)})</small></div>`).join('')}</div>
+          IBS e CBS calculados pela calculadora oficial da Receita.
+          ${r.cenarios.length > 1 ? 'Escolha o cenário na aba: o PDF e a planilha saem com o cenário aberto.' : ''}</p>
         <div data-abas-res></div>
         <details class="u-mt-12"><summary>Premissas e limitações</summary><ul>${r.premissas.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></details>
       </div>`;
-    alvo.querySelector('[data-pdf]').onclick = () => {
-      const sel = alvo.querySelector('[data-pdf-cen]');
-      Hub.baixarUrl(`/hub/projecao/resultado/${encodeURIComponent(r.id)}/pdf${sel ? '?cenario=' + encodeURIComponent(sel.value) : ''}`, 'estudo.pdf');
-    };
-    alvo.querySelector('[data-xlsx]').onclick = () => Hub.baixarUrl(`/hub/projecao/resultado/${encodeURIComponent(r.id)}/excel`, 'projecao.xlsx');
-    comp.abas(alvo.querySelector('[data-abas-res]'), r.cenarios.map((c, i) => ({ id: 'c' + i, titulo: c.rotulo, render: (d) => cenario(d, c) })),
+    const doCenario = () => `?cenario=${encodeURIComponent(ativo.id)}`;
+    alvo.querySelector('[data-pdf]').onclick = () => Hub.baixarUrl(`/hub/projecao/resultado/${encodeURIComponent(r.id)}/pdf${doCenario()}`, 'estudo.pdf');
+    alvo.querySelector('[data-xlsx]').onclick = () => Hub.baixarUrl(`/hub/projecao/resultado/${encodeURIComponent(r.id)}/excel${doCenario()}`, 'projecao.xlsx');
+    const caixa = alvo.querySelector('[data-abas-res]');
+    comp.abas(caixa, r.cenarios.map((c, i) => ({ id: 'c' + i, titulo: c.rotulo, render: (d) => cenario(d, c) })),
       'c' + r.cenarios.indexOf(principal));
+    caixa.querySelectorAll('.aba').forEach((b) => b.addEventListener('click', () => { ativo = r.cenarios[Number(b.dataset.id.substring(1))]; }));
+    if (r.cenarios.length === 1) caixa.querySelector('.abas').hidden = true;
   }
 
   function cenario(d, c) {

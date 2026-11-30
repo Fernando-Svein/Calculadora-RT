@@ -69,6 +69,17 @@ public class ErroHandler {
         return p;
     }
 
+    /** O Tomcat recusou o envio pela quantidade de partes (server.tomcat.max-part-count). */
+    private static boolean arquivosDemais(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String n = t.getClass().getSimpleName();
+            if (n.contains("FileCountLimit") || n.contains("PartCount")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Parâmetro com formato errado (ex.: data inválida) ou obrigatório ausente. */
     @ExceptionHandler({ MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class,
             MissingServletRequestPartException.class, org.springframework.http.converter.HttpMessageNotReadableException.class,
@@ -84,6 +95,8 @@ public class ErroHandler {
                     : "Valor inválido em '" + m.getName() + "': " + m.getValue() + ".";
         } else if (e instanceof MissingServletRequestParameterException m) {
             detalhe = "Parâmetro obrigatório ausente: " + m.getParameterName() + ".";
+        } else if (e instanceof org.springframework.web.multipart.MultipartException && arquivosDemais(e)) {
+            detalhe = "Arquivos demais num só envio (máximo de 1000). Junte os XMLs num ZIP ou divida o envio.";
         } else {
             detalhe = "Nenhum arquivo foi enviado.";
         }
@@ -94,6 +107,12 @@ public class ErroHandler {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ProblemDetail tamanho(MaxUploadSizeExceededException e) {
+        if (arquivosDemais(e)) {
+            ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.CONTENT_TOO_LARGE,
+                    "Arquivos demais num só envio (máximo de 1000). Junte os XMLs num ZIP ou divida o envio.");
+            p.setTitle("Arquivos demais");
+            return p;
+        }
         ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.CONTENT_TOO_LARGE,
                 "Os arquivos enviados excedem o tamanho máximo permitido. Envie em partes ou compacte em ZIP.");
         p.setTitle("Arquivo muito grande");

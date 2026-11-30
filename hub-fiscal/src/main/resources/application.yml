@@ -7,6 +7,12 @@ server:
   tomcat:
     remoteip:
       internal-proxies: '127\.0\.0\.1|0:0:0:0:0:0:0:1'
+    # Arquivos por envio: o padrão do Tomcat (50) derrubava a conexão ao mandar os SPEDs do ano soltos (12 EFD ICMS/IPI
+    # + 12 EFD Contribuições + XMLs/PDFs...), e a tela só mostrava "Falha de conexão com o hub".
+    max-part-count: 1000
+    # Recusado um envio (arquivos demais, grande demais), o Tomcat lê o resto do corpo para conseguir devolver a
+    # mensagem de erro; com o padrão (2 MB) ele fechava a conexão e o navegador não recebia resposta nenhuma.
+    max-swallow-size: 650MB
   servlet:
     encoding:
       charset: UTF-8

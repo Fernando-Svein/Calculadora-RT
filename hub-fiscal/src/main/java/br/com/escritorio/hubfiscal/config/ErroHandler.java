@@ -26,6 +26,8 @@ public class ErroHandler {
 
     /** Erro previsível causado pela entrada do usuário (arquivo inválido, parâmetro errado...). */
     public static class ErroNegocio extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
         public ErroNegocio(String mensagem) {
             super(mensagem);
         }
@@ -33,6 +35,8 @@ public class ErroHandler {
 
     /** Parâmetro enviado pela tela fora do esperado, com mensagem escrita para o usuário (HTTP 400). */
     public static class ErroParametro extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
         public ErroParametro(String mensagem) {
             super(mensagem);
         }

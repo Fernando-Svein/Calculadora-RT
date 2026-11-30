@@ -82,36 +82,67 @@ public final class XmlFiscalParser {
         return f.newDocumentBuilder();
     }
 
+    /** Eventos que cancelam a NF-e/NFC-e: cancelamento (110111) e cancelamento por substituição (110112). */
+    private static final java.util.Set<String> EVENTOS_CANCELAMENTO = java.util.Set.of("110111", "110112");
+    /** Situação do evento na SEFAZ: registrado e vinculado (135), registrado sem vínculo (136), fora de prazo (155). */
+    private static final java.util.Set<String> EVENTO_HOMOLOGADO = java.util.Set.of("135", "136", "155");
+
+    /**
+     * Resultado da leitura de um XML: o documento fiscal, ou a chave da nota cancelada por um evento de
+     * cancelamento homologado, ou o motivo de o arquivo ter sido ignorado.
+     */
+    public record Leitura(DocumentoFiscal documento, String chaveCancelada, String motivo) {
+    }
+
     /**
      * Lê um XML e devolve o documento fiscal, ou null se o tipo não for
      * suportado (o motivo vai em {@code motivo[0]}).
      */
     public static DocumentoFiscal ler(String arquivo, byte[] conteudo, String[] motivo) {
+        Leitura l = interpretar(arquivo, conteudo);
+        motivo[0] = l.motivo();
+        return l.documento();
+    }
+
+    /**
+     * Lê um XML: documento fiscal (NF-e, NFC-e, NFS-e), evento de cancelamento homologado (a nota cancelada deixa de
+     * contar como venda e não é auditada) ou o motivo de ter sido ignorado.
+     */
+    public static Leitura interpretar(String arquivo, byte[] conteudo) {
         Document doc;
         try {
             doc = builder().parse(new ByteArrayInputStream(conteudo));
         } catch (Exception e) {
-            motivo[0] = "XML inválido ou corrompido (" + e.getMessage() + ")";
-            return null;
+            return new Leitura(null, null, "XML inválido ou corrompido (" + e.getMessage() + ")");
         }
         Element raiz = doc.getDocumentElement();
         Element infNFe = primeiro(raiz, "infNFe");
         if (infNFe != null) {
-            return lerNFe(arquivo, raiz, infNFe);
+            return new Leitura(lerNFe(arquivo, raiz, infNFe), null, null);
         }
         Element infNFSe = primeiro(raiz, "infNFSe");
         if (infNFSe != null) {
-            return lerNFSe(arquivo, infNFSe);
+            return new Leitura(lerNFSe(arquivo, infNFSe), null, null);
         }
         String nome = raiz.getLocalName();
         if (nome != null && (nome.contains("Evento") || nome.contains("evento"))) {
-            motivo[0] = "Evento (" + nome + ") – ignorado";
-        } else if (primeiro(raiz, "infCte") != null) {
-            motivo[0] = "CT-e ainda não suportado na importação";
-        } else {
-            motivo[0] = "Tipo de XML não reconhecido (raiz: " + nome + ")";
+            Element ev = primeiro(raiz, "infEvento");
+            String tipo = texto(ev, "tpEvento");
+            String chave = texto(ev, "chNFe");
+            // situação devolvida pela SEFAZ (retEvento); sem ela o evento não foi homologado
+            String cStat = texto(primeiro(primeiro(raiz, "retEvento"), "infEvento"), "cStat");
+            if (tipo != null && EVENTOS_CANCELAMENTO.contains(tipo) && chave != null && cStat != null
+                    && EVENTO_HOMOLOGADO.contains(cStat)) {
+                return new Leitura(null, chave, "Evento de cancelamento da nota " + chave);
+            }
+            String descricao = tipo != null && EVENTOS_CANCELAMENTO.contains(tipo)
+                    ? "Evento de cancelamento sem homologação da SEFAZ (cStat " + cStat + ")" : "Evento (" + nome + ")";
+            return new Leitura(null, null, descricao + " – ignorado");
         }
-        return null;
+        if (primeiro(raiz, "infCte") != null) {
+            return new Leitura(null, null, "CT-e ainda não suportado na importação");
+        }
+        return new Leitura(null, null, "Tipo de XML não reconhecido (raiz: " + nome + ")");
     }
 
     // ------------------------------------------------------------------ NF-e / NFC-e

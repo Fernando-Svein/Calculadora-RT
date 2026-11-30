@@ -87,7 +87,7 @@ public class LoteController {
             @AuthenticationPrincipal UsuarioSessao usuario, HttpServletResponse resposta) {
         return fila.executar(usuario.id(), tarefa, andamento -> {
             andamento.etapa("Lendo os arquivos", 0);
-            Importacao imp = importacao.importar(arquivos);
+            Importacao imp = importacao.importar(arquivos, andamento);
             separarEmpresas(imp, usuario, resposta);
             ResultadoClassificacao r = classificacao.classificar(imp, data == null ? LocalDate.now() : data, andamento);
             r.id = store.guardar(r, usuario.id());
@@ -129,7 +129,7 @@ public class LoteController {
             HttpServletResponse resposta) {
         return fila.executar(usuario.id(), tarefa, andamento -> {
             andamento.etapa("Lendo os arquivos", 0);
-            Importacao imp = importacao.importar(arquivos);
+            Importacao imp = importacao.importar(arquivos, andamento);
             separarEmpresas(imp, usuario, resposta);
             ResultadoAuditoria r = auditoria.auditar(imp, andamento);
             r.id = store.guardar(r, usuario.id());

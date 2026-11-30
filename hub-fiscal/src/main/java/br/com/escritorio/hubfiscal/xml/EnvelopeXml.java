@@ -111,7 +111,7 @@ public final class EnvelopeXml {
         }
         return new Envelope(escrever(novo), "O hub montou o envelope que o validador oficial exige para o grupo "
                 + "(infNFe › det › imposto › IBSCBS e total › IBSCBSTot) com " + itens + " item(ns) do XML informado"
-                + (tot.isEmpty() ? "; o XML não traz o total (IBSCBSTot), que o leiaute exige." : "."));
+                + (tot.isEmpty() ? "; o XML não traz o total da nota (IBSCBSTot): foram validados só os grupos dos itens." : "."));
     }
 
     private static Element item(Document doc, String nItem, Element ibscbs) {

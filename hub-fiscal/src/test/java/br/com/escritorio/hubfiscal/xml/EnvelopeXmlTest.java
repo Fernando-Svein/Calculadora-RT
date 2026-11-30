@@ -92,7 +92,7 @@ class EnvelopeXmlTest {
         Element inf = ler(e.xml()).getDocumentElement();
         assertEquals(2, inf.getElementsByTagNameNS(NS, "IBSCBS").getLength());
         assertEquals(1, inf.getElementsByTagNameNS(NS, "total").getLength());
-        assertTrue(e.ajuste().contains("IBSCBSTot"), "avisa que falta o total exigido pelo leiaute");
+        assertTrue(e.ajuste().contains("IBSCBSTot"), "avisa que o total da nota não veio (validados só os itens)");
     }
 
     @Test

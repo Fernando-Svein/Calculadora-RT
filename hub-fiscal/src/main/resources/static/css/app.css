@@ -837,3 +837,12 @@ input[data-sugerido] { border-color: var(--ambar) !important; background: var(--
 .vendas-total .vendas-total-valor { margin-left: auto; font-weight: 700; font-size: 15px; color: var(--primaria); }
 /* descrição longa (NCM): 2 linhas na tabela; o texto completo aparece ao passar o mouse */
 .desc-curta { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 520px; }
+
+/* ---------------------------------------------------------------- projeção e estudo comparativo (Simulador Regime Regular) */
+.tab-proj td { vertical-align: middle; }
+.tab-proj input.inp-valor { height: 30px; width: 120px; text-align: right; font-variant-numeric: tabular-nums; }
+.tab-proj input.inp-cct { height: 30px; width: 86px; font-family: var(--mono); }
+.sel-peq { height: 30px; width: auto; font-size: 12.5px; padding: 0 30px 0 8px; background-position: right 8px center; }
+.proj-nota { font-size: 11.5px; color: var(--texto-3); line-height: 1.35; margin-top: 2px; white-space: normal; }
+.proj-cenario { border: 1px solid var(--borda); border-radius: var(--r); padding: 10px 14px; margin-bottom: 10px; background: var(--superficie-2); }
+.tab-proj tr.linha-sintetica td { color: var(--texto-3); font-style: italic; }

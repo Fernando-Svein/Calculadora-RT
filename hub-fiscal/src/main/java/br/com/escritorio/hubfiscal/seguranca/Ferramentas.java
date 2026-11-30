@@ -71,6 +71,7 @@ public final class Ferramentas {
             new Regra("PUT", "/hub/empresas", false, Set.of("empresas")),
             new Regra("DELETE", "/hub/empresas", false, Set.of("empresas")),
             new Regra(null, "/hub/simulador/importar", false, Set.of("calc-rg")),
+            new Regra(null, "/hub/projecao", false, Set.of("calc-rg")), // projeção e estudo do Simulador Regime Regular
             new Regra(null, "/hub/lote/classificacao", false, Set.of("lote-classificacao")),
             new Regra(null, "/hub/lote/auditoria", false, Set.of("lote-auditoria")),
             new Regra("POST", RG + "/xml/validate", false, Set.of("xml-validar", "calc-rg")),

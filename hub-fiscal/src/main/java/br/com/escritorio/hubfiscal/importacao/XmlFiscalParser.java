@@ -161,6 +161,7 @@ public final class XmlFiscalParser {
             d.chave = texto(raiz, "chNFe");
         }
         d.numero = texto(ide, "nNF");
+        d.tipoNota = inteiro(texto(ide, "tpNF"));
         String dh = texto(ide, "dhEmi");
         if (dh == null) {
             String dEmi = texto(ide, "dEmi");

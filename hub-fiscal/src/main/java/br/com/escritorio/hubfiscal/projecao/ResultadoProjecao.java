@@ -1,0 +1,115 @@
+package br.com.escritorio.hubfiscal.projecao;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Resultado da projeção: tributos atuais (apurações do período) × IBS/CBS de cada cenário, mês a mês, com o detalhe dos
+ * créditos (compras por categoria, despesas do balancete e estoque) e os itens que a calculadora oficial recusou.
+ * Todos os valores de IBS/CBS vêm da calculadora oficial da Receita; o hub só soma.
+ */
+public class ResultadoProjecao {
+
+    /** Um mês de um cenário. Valores de IBS/CBS calculados pela calculadora oficial. */
+    public static class Mes {
+        public String mes;
+        public String mesOrigem;
+        public BigDecimal pis = BigDecimal.ZERO;
+        public BigDecimal cofins = BigDecimal.ZERO;
+        public BigDecimal icms = BigDecimal.ZERO;
+        public BigDecimal cargaAtual = BigDecimal.ZERO;
+        public BigDecimal baseVendas = BigDecimal.ZERO;
+        public BigDecimal debitoCbs = BigDecimal.ZERO;
+        public BigDecimal debitoIbs = BigDecimal.ZERO;
+        public BigDecimal devolucaoVendaCbs = BigDecimal.ZERO;
+        public BigDecimal devolucaoVendaIbs = BigDecimal.ZERO;
+        public BigDecimal baseCompras = BigDecimal.ZERO;
+        public BigDecimal creditoComprasCbs = BigDecimal.ZERO;
+        public BigDecimal creditoComprasIbs = BigDecimal.ZERO;
+        public BigDecimal devolucaoCompraCbs = BigDecimal.ZERO;
+        public BigDecimal devolucaoCompraIbs = BigDecimal.ZERO;
+        public BigDecimal creditoDespesasCbs = BigDecimal.ZERO;
+        public BigDecimal creditoDespesasIbs = BigDecimal.ZERO;
+        public BigDecimal creditoEstoque = BigDecimal.ZERO;
+        public BigDecimal cbsRecolher = BigDecimal.ZERO;
+        public BigDecimal ibsRecolher = BigDecimal.ZERO;
+        public BigDecimal saldoCredorCbs = BigDecimal.ZERO;
+        public BigDecimal saldoCredorIbs = BigDecimal.ZERO;
+        public BigDecimal cargaCenario = BigDecimal.ZERO;
+        public BigDecimal diferenca = BigDecimal.ZERO;
+
+        /** CBS bruta (vendas − devoluções de vendas). */
+        public BigDecimal getCbsBruta() {
+            return debitoCbs.subtract(devolucaoVendaCbs);
+        }
+
+        /** Créditos de CBS do mês (compras − devoluções + despesas + estoque). */
+        public BigDecimal getCreditosCbs() {
+            return creditoComprasCbs.subtract(devolucaoCompraCbs).add(creditoDespesasCbs).add(creditoEstoque);
+        }
+
+        public BigDecimal getIbsBruto() {
+            return debitoIbs.subtract(devolucaoVendaIbs);
+        }
+
+        public BigDecimal getCreditosIbs() {
+            return creditoComprasIbs.subtract(devolucaoCompraIbs).add(creditoDespesasIbs);
+        }
+    }
+
+    /** Base e tributos por natureza e categoria (ex.: compras de energia), somados no período. */
+    public record Linha(String natureza, String categoria, int itens, BigDecimal base, BigDecimal cbs, BigDecimal ibs) {
+    }
+
+    /** Item que a calculadora oficial não calculou (fica fora dos totais). */
+    public record Rejeitado(String mes, String natureza, String nomenclatura, String cClassTrib, int modelo,
+            BigDecimal baseEstimada, String mensagem) {
+    }
+
+    /** Despesa do balancete usada no crédito. */
+    public record DespesaUsada(String conta, String descricao, String origem, String cClassTrib, int modelo, BigDecimal valor,
+            BigDecimal cbs, BigDecimal ibs) {
+    }
+
+    public static class Cenario {
+        public String id;
+        public String rotulo;
+        public int ano;
+        /** "oficial" (alíquotas de teste da base em 2026) ou as nominais enviadas (ex.: CBS 11,3%). */
+        public String aliquotas;
+        public BigDecimal cbs;
+        public BigDecimal ibsUf;
+        public BigDecimal ibsMun;
+        /** true em 2027+: a CBS substitui o PIS e a Cofins na comparação. Em 2026 os valores de teste são informativos. */
+        public boolean substituiPisCofins;
+        public final List<Mes> meses = new ArrayList<>();
+        public Mes total = new Mes();
+        public final List<Linha> porCategoria = new ArrayList<>();
+        public final List<Rejeitado> rejeitados = new ArrayList<>();
+        public BigDecimal baseRejeitada = BigDecimal.ZERO;
+        public final List<DespesaUsada> despesas = new ArrayList<>();
+        public BigDecimal comprasSimples = BigDecimal.ZERO;
+        public int chamadas;
+        public int itensCalculados;
+        public final List<String> avisos = new ArrayList<>();
+    }
+
+    public String id;
+    public String dadosId;
+    public String geradoEm;
+    public final Map<String, Object> empresa = new LinkedHashMap<>();
+    public String periodoOrigem;
+    public final List<String> premissas = new ArrayList<>();
+    public final List<String> avisos = new ArrayList<>();
+    public final List<Cenario> cenarios = new ArrayList<>();
+    /** Conciliação: vendas e devoluções das notas × receita bruta da EFD Contribuições (M210) e da contabilidade. */
+    public final Map<String, BigDecimal> conciliacao = new LinkedHashMap<>();
+    /** Crédito presumido do estoque (art. 381): valor, percentual, parcelas e mês da primeira. */
+    public final Map<String, Object> estoque = new LinkedHashMap<>();
+    /** Lançamentos fora da projeção (remessas, transferências...) por CFOP. */
+    public final Map<String, BigDecimal> foraPorCfop = new LinkedHashMap<>();
+    public Map<String, String> arquivos = new LinkedHashMap<>();
+}

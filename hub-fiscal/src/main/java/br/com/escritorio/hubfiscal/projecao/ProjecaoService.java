@@ -1,0 +1,691 @@
+package br.com.escritorio.hubfiscal.projecao;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.springframework.stereotype.Service;
+
+import br.com.escritorio.hubfiscal.catalogo.AnaliseNomenclatura;
+import br.com.escritorio.hubfiscal.catalogo.BaseOficial;
+import br.com.escritorio.hubfiscal.catalogo.Candidata;
+import br.com.escritorio.hubfiscal.catalogo.CatalogoService;
+import br.com.escritorio.hubfiscal.config.ErroHandler.ErroNegocio;
+import br.com.escritorio.hubfiscal.config.HubProperties;
+import br.com.escritorio.hubfiscal.importacao.ContaContabil;
+import br.com.escritorio.hubfiscal.importacao.SpedProjecaoParser.Apuracao;
+import br.com.escritorio.hubfiscal.infra.Andamento;
+import br.com.escritorio.hubfiscal.infra.Api;
+import br.com.escritorio.hubfiscal.infra.ApiReceitaClient;
+import br.com.escritorio.hubfiscal.infra.ApiResposta;
+import br.com.escritorio.hubfiscal.infra.EndpointsReceita;
+import br.com.escritorio.hubfiscal.infra.J;
+import br.com.escritorio.hubfiscal.infra.Paralelo;
+import br.com.escritorio.hubfiscal.infra.Ufs;
+import br.com.escritorio.hubfiscal.infra.Valores;
+import br.com.escritorio.hubfiscal.projecao.ClassificadorOperacao.Categoria;
+import br.com.escritorio.hubfiscal.projecao.ClassificadorOperacao.Tipo;
+import br.com.escritorio.hubfiscal.projecao.DadosProjecao.Grupo;
+import br.com.escritorio.hubfiscal.projecao.DadosProjecao.Soma;
+import br.com.escritorio.hubfiscal.projecao.ResultadoProjecao.Cenario;
+import br.com.escritorio.hubfiscal.projecao.ResultadoProjecao.Mes;
+
+/**
+ * Projeção do IBS/CBS a partir do movimento real, calculada pela calculadora oficial do Regime Geral.
+ * <p>
+ * Cada mês do histórico vira o mesmo mês do ano do cenário. O movimento agregado (mês × natureza × documento ×
+ * NCM/NBS × classificação) vai à calculadora como itens de operações de até 100 itens, com os componentes da base
+ * somados (NF-e/NFC-e: a própria calculadora monta a base conforme a vigência de cada tributo) ou a base (demais
+ * documentos: valor − descontos − ICMS). A calculadora devolve o IBS e a CBS de cada item; o hub soma débitos
+ * (vendas − devoluções), créditos (compras − devoluções, despesas marcadas do balancete e, de 2027 em diante, o
+ * crédito presumido do estoque) e compara com os tributos atuais (PIS, Cofins e ICMS das apurações).
+ * <p>
+ * Cenários: "alíquota de teste" (2026, a calculadora aplica as alíquotas da base oficial) e cenários de 2027+ com
+ * alíquotas nominais (ex.: CBS 11,3% do TCU), que a calculadora usa e marca como cálculo simulado.
+ */
+@Service
+public class ProjecaoService {
+
+    private static final int ITENS_POR_OPERACAO = 100;
+    private static final String INTEGRAL = "000001";
+    private static final BigDecimal CEM = BigDecimal.valueOf(100);
+
+    /** Cenário pedido pela tela. {@code ano} 2026 = alíquotas oficiais da base; 2027+ exige as nominais. */
+    public record CenarioPedido(String id, String rotulo, int ano, BigDecimal cbs, BigDecimal ibsUf, BigDecimal ibsMun) {
+    }
+
+    /** Despesa do balancete marcada como geradora de crédito (índice na lista de contas da importação). */
+    public record DespesaPedida(int conta, String cClassTrib, Integer modelo) {
+    }
+
+    /** Crédito presumido do estoque (LC 214/2025, art. 381): valor, % e parcelas; mês da 1ª parcela (1 a 12). */
+    public record EstoquePedido(BigDecimal valor, BigDecimal percentual, Integer parcelas, Integer mesPrimeiraParcela) {
+    }
+
+    /** Apuração informada na tela (substitui a do SPED do mês). */
+    public record ApuracaoInformada(BigDecimal pis, BigDecimal cofins, BigDecimal icms) {
+    }
+
+    public record Parametros(List<CenarioPedido> cenarios, BigDecimal ajusteVendas, BigDecimal ajusteCompras,
+            List<DespesaPedida> despesas, EstoquePedido estoque, Map<String, ApuracaoInformada> apuracoes, Integer municipio,
+            String uf) {
+    }
+
+    /** Um item enviado à calculadora e a que soma ele pertence. */
+    private record ItemEnvio(Tipo tipo, Categoria categoria, YearMonth mesOrigem, String nomenclatura, String cst,
+            String cClassTrib, int modelo, Map<String, BigDecimal> componentes, BigDecimal base, BigDecimal baseEstimada,
+            String despesa) {
+    }
+
+    /** Resposta da calculadora para um item. */
+    private record Calculo(ItemEnvio item, BigDecimal vBC, BigDecimal cbs, BigDecimal ibs, String erro) {
+    }
+
+    private final ApiReceitaClient api;
+    private final CatalogoService catalogo;
+    private final HubProperties props;
+
+    public ProjecaoService(ApiReceitaClient api, CatalogoService catalogo, HubProperties props) {
+        this.api = api;
+        this.catalogo = catalogo;
+        this.props = props;
+    }
+
+    /** Cenários oferecidos na tela: alíquota de teste (2026) e o do application.yml (ex.: TCU 11,3% em 2027). */
+    public List<CenarioPedido> cenariosPadrao() {
+        List<CenarioPedido> l = new ArrayList<>();
+        l.add(new CenarioPedido("TESTE", "Alíquota de teste (oficial 2026: CBS 0,9% e IBS 0,1%)", 2026, null, null, null));
+        BigDecimal tcu = props.cenarioCbs() != null && props.cenarioCbs().aliquota() != null ? props.cenarioCbs().aliquota()
+                : new BigDecimal("11.3");
+        String rot = props.cenarioCbs() != null && props.cenarioCbs().rotulo() != null ? props.cenarioCbs().rotulo() : "Cenário TCU";
+        l.add(new CenarioPedido("TCU", rot + " (2027: CBS " + tcu.stripTrailingZeros().toPlainString().replace('.', ',')
+                + "% e IBS 0,1%)", 2027, tcu, new BigDecimal("0.05"), new BigDecimal("0.05")));
+        return l;
+    }
+
+    public ResultadoProjecao calcular(DadosProjecao d, Parametros p, Andamento andamento) {
+        if (p == null || p.cenarios() == null || p.cenarios().isEmpty()) {
+            throw new ErroNegocio("Escolha ao menos um cenário.");
+        }
+        if (p.cenarios().size() > 4) {
+            throw new ErroNegocio("No máximo 4 cenários por projeção.");
+        }
+        Integer municipio = p.municipio() != null ? p.municipio() : d.municipio;
+        if (municipio == null || municipio < 1_000_000 || municipio > 9_999_999) {
+            throw new ErroNegocio("Informe o município da empresa (código IBGE de 7 dígitos).");
+        }
+        String uf = p.uf() != null && !p.uf().isBlank() ? p.uf() : Ufs.doMunicipio(municipio, d.uf);
+        BigDecimal fatorVendas = fator(p.ajusteVendas());
+        BigDecimal fatorCompras = fator(p.ajusteCompras());
+        List<DespesaPedida> despesas = p.despesas() == null ? List.of() : p.despesas();
+        for (DespesaPedida dp : despesas) {
+            if (dp.conta() < 0 || dp.conta() >= d.contas.size() || d.contas.get(dp.conta()).tipo != ContaContabil.Tipo.DESPESA) {
+                throw new ErroNegocio("Conta de despesa inválida na seleção. Importe os arquivos de novo.");
+            }
+            if (dp.cClassTrib() != null && !dp.cClassTrib().isBlank() && !dp.cClassTrib().matches("\\d{6}")) {
+                throw new ErroNegocio("Classificação (cClassTrib) da despesa deve ter 6 dígitos: " + dp.cClassTrib());
+            }
+        }
+
+        // meses do histórico: um por mês do ano (com dois anos no envio, vale o mais recente)
+        Map<Integer, YearMonth> porMesDoAno = new TreeMap<>();
+        for (YearMonth m : d.meses()) {
+            porMesDoAno.merge(m.getMonthValue(), m, (a, b) -> a.isAfter(b) ? a : b);
+        }
+        if (porMesDoAno.isEmpty()) {
+            throw new ErroNegocio("Os arquivos não têm movimento nem apuração por mês para projetar.");
+        }
+
+        ResultadoProjecao r = new ResultadoProjecao();
+        r.dadosId = d.id;
+        r.geradoEm = Valores.dataHoraGeracao();
+        r.empresa.put("cnpj", d.empresaCnpj);
+        r.empresa.put("nome", d.empresaNome);
+        r.empresa.put("uf", uf);
+        r.empresa.put("municipio", municipio);
+        r.empresa.put("incidencia", d.incidencia);
+        List<YearMonth> origem = new ArrayList<>(porMesDoAno.values());
+        r.periodoOrigem = origem.get(0) + " a " + origem.get(origem.size() - 1);
+        if (d.meses().size() > origem.size()) {
+            r.avisos.add("O envio tem mais de 12 meses: para cada mês do ano foi usado o mais recente.");
+        }
+        r.arquivos = d.arquivos;
+        r.avisos.addAll(d.avisos);
+        r.foraPorCfop.putAll(d.foraPorCfop);
+        conciliacao(d, origem, r);
+
+        int etapas = p.cenarios().size();
+        int n = 0;
+        for (CenarioPedido cp : p.cenarios()) {
+            n++;
+            validar(cp);
+            if (andamento != null) {
+                andamento.etapa("Cenário " + n + " de " + etapas + ": calculando na calculadora oficial", 0);
+            }
+            r.cenarios.add(cenario(d, cp, origem, municipio, uf, fatorVendas, fatorCompras, despesas, p, andamento));
+        }
+        premissas(r, d, p, fatorVendas, fatorCompras);
+        return r;
+    }
+
+    private static void validar(CenarioPedido c) {
+        if (c.ano() < 2026 || c.ano() > 2033) {
+            throw new ErroNegocio("Ano do cenário fora do período da transição (2026 a 2033): " + c.ano());
+        }
+        if (c.ano() >= 2027) {
+            for (BigDecimal a : new BigDecimal[] { c.cbs(), c.ibsUf(), c.ibsMun() }) {
+                if (a == null || a.signum() < 0 || a.compareTo(BigDecimal.valueOf(40)) > 0) {
+                    throw new ErroNegocio("Informe as alíquotas do cenário " + c.rotulo() + " (de 0 a 40%).");
+                }
+            }
+        }
+    }
+
+    private static BigDecimal fator(BigDecimal ajuste) {
+        if (ajuste == null) {
+            return BigDecimal.ONE;
+        }
+        if (ajuste.compareTo(BigDecimal.valueOf(-90)) < 0 || ajuste.compareTo(BigDecimal.valueOf(500)) > 0) {
+            throw new ErroNegocio("Ajuste de crescimento fora do intervalo (−90% a 500%).");
+        }
+        return BigDecimal.ONE.add(ajuste.divide(CEM, 6, RoundingMode.HALF_EVEN));
+    }
+
+    // ------------------------------------------------------------------ cenário
+
+    private Cenario cenario(DadosProjecao d, CenarioPedido cp, List<YearMonth> origem, int municipio, String uf,
+            BigDecimal fatorVendas, BigDecimal fatorCompras, List<DespesaPedida> despesas, Parametros p, Andamento andamento) {
+        Cenario c = new Cenario();
+        c.id = cp.id();
+        c.rotulo = cp.rotulo();
+        c.ano = cp.ano();
+        boolean nominais = cp.ano() >= 2027;
+        c.substituiPisCofins = nominais;
+        c.aliquotas = nominais ? "nominais" : "oficial";
+        c.cbs = cp.cbs();
+        c.ibsUf = cp.ibsUf();
+        c.ibsMun = cp.ibsMun();
+
+        // itens a enviar, por mês projetado e documento
+        Map<String, Candidata> sugestoes = new ConcurrentHashMap<>();
+        Map<YearMonth, YearMonth> projetado = new LinkedHashMap<>();
+        origem.forEach(m -> projetado.put(m, YearMonth.of(cp.ano(), m.getMonthValue())));
+        List<ItemEnvio> itens = new ArrayList<>();
+        BigDecimal[] vendasSemNcm = { BigDecimal.ZERO };
+        for (Map.Entry<Grupo, Soma> e : d.grupos.entrySet()) {
+            Grupo g = e.getKey();
+            if (!projetado.containsKey(g.mes())) {
+                continue;
+            }
+            if (g.simples()) {
+                c.comprasSimples = c.comprasSimples.add(e.getValue().baseEstimada());
+                continue;
+            }
+            BigDecimal fator = g.tipo() == Tipo.VENDA || g.tipo() == Tipo.DEVOLUCAO_VENDA ? fatorVendas : fatorCompras;
+            String[] cls = classificacao(g, projetado.get(g.mes()).atDay(15), sugestoes);
+            Map<String, BigDecimal> comp = escalar(e.getValue().componentes, fator);
+            // componentes só com NCM: sem NCM a calculadora oficial não aplica as deduções (testado: vProd 1.000 e
+            // vICMS 180 dão base 1.000 sem NCM e 820 com NCM). Sem NCM vai a base já sem o ICMS (LC 214/2025, art. 12, § 2º)
+            boolean componentes = (g.modelo() == 55 || g.modelo() == 65) && g.ncm() != null;
+            if (g.tipo() == Tipo.VENDA && g.ncm() == null && g.nbs() == null && g.cClassTrib() == null) {
+                vendasSemNcm[0] = vendasSemNcm[0].add(e.getValue().baseEstimada().multiply(fator));
+            }
+            BigDecimal baseEst = e.getValue().baseEstimada().multiply(fator);
+            if (baseEst.signum() <= 0) {
+                continue;
+            }
+            itens.add(new ItemEnvio(g.tipo(), g.categoria(), g.mes(), g.nbs() != null ? g.nbs() : g.ncm(), cls[0], cls[1],
+                    g.modelo(), componentes ? comp : null, componentes ? null : baseEst.setScale(2, RoundingMode.HALF_EVEN),
+                    baseEst, null));
+        }
+        // despesas marcadas do balancete (crédito): valor do mês correspondente (ou rateado pelos meses projetados)
+        for (DespesaPedida dp : despesas) {
+            ContaContabil conta = d.contas.get(dp.conta());
+            String cct = dp.cClassTrib() == null || dp.cClassTrib().isBlank() ? INTEGRAL : dp.cClassTrib();
+            int modelo = dp.modelo() == null ? 91 : ImportacaoProjecao.modeloCalculo(dp.modelo());
+            for (Map.Entry<YearMonth, BigDecimal> v : valoresPorMes(conta, origem).entrySet()) {
+                BigDecimal base = v.getValue().multiply(fatorCompras).setScale(2, RoundingMode.HALF_EVEN);
+                if (base.signum() > 0) {
+                    itens.add(new ItemEnvio(Tipo.COMPRA, Categoria.DESPESA_CONTABIL, v.getKey(), null, cct.substring(0, 3), cct,
+                            modelo, null, base, base, conta.codigo == null ? conta.descricao : conta.codigo));
+                }
+            }
+        }
+
+        // operações: mês × documento, até 100 itens cada
+        Map<String, List<ItemEnvio>> porOperacao = new LinkedHashMap<>();
+        for (ItemEnvio it : itens) {
+            porOperacao.computeIfAbsent(projetado.get(it.mesOrigem()) + "|" + it.modelo(), k -> new ArrayList<>()).add(it);
+        }
+        List<List<ItemEnvio>> blocos = new ArrayList<>();
+        for (List<ItemEnvio> l : porOperacao.values()) {
+            for (int i = 0; i < l.size(); i += ITENS_POR_OPERACAO) {
+                blocos.add(l.subList(i, Math.min(i + ITENS_POR_OPERACAO, l.size())));
+            }
+        }
+        c.chamadas = blocos.size();
+        if (andamento != null) {
+            andamento.etapa(c.rotulo + ": calculando na calculadora oficial", blocos.size());
+        }
+        List<Calculo> calculos = new ArrayList<>();
+        Paralelo.mapear(blocos, props.paralelismo(), b -> calcularBloco(b, projetado.get(b.get(0).mesOrigem()), municipio, uf, cp),
+                andamento).forEach(calculos::addAll);
+
+        // soma por mês
+        Map<YearMonth, Mes> meses = new LinkedHashMap<>();
+        for (YearMonth m : origem) {
+            Mes x = new Mes();
+            x.mes = projetado.get(m).toString();
+            x.mesOrigem = m.toString();
+            atual(d, m, p, x);
+            meses.put(m, x);
+        }
+        Map<String, BigDecimal[]> porCategoria = new LinkedHashMap<>();
+        Map<String, Integer> itensPorCategoria = new HashMap<>();
+        Map<String, BigDecimal[]> porDespesa = new LinkedHashMap<>();
+        for (Calculo k : calculos) {
+            ItemEnvio it = k.item();
+            if (k.erro() != null) {
+                c.rejeitados.add(new ResultadoProjecao.Rejeitado(projetado.get(it.mesOrigem()).toString(), it.tipo().rotulo(),
+                        it.nomenclatura() == null ? it.despesa() : it.nomenclatura(), it.cClassTrib(), it.modelo(),
+                        it.baseEstimada().setScale(2, RoundingMode.HALF_EVEN), k.erro()));
+                c.baseRejeitada = c.baseRejeitada.add(it.baseEstimada());
+                continue;
+            }
+            c.itensCalculados++;
+            Mes x = meses.get(it.mesOrigem());
+            switch (it.tipo()) {
+                case VENDA -> {
+                    x.baseVendas = x.baseVendas.add(k.vBC());
+                    x.debitoCbs = x.debitoCbs.add(k.cbs());
+                    x.debitoIbs = x.debitoIbs.add(k.ibs());
+                }
+                case DEVOLUCAO_VENDA -> {
+                    x.devolucaoVendaCbs = x.devolucaoVendaCbs.add(k.cbs());
+                    x.devolucaoVendaIbs = x.devolucaoVendaIbs.add(k.ibs());
+                }
+                case COMPRA -> {
+                    if (it.categoria() == Categoria.DESPESA_CONTABIL) {
+                        x.creditoDespesasCbs = x.creditoDespesasCbs.add(k.cbs());
+                        x.creditoDespesasIbs = x.creditoDespesasIbs.add(k.ibs());
+                        porDespesa.merge(it.despesa() + "|" + it.cClassTrib() + "|" + it.modelo(),
+                                new BigDecimal[] { k.vBC(), k.cbs(), k.ibs() }, ProjecaoService::somar3);
+                    } else {
+                        x.baseCompras = x.baseCompras.add(k.vBC());
+                        x.creditoComprasCbs = x.creditoComprasCbs.add(k.cbs());
+                        x.creditoComprasIbs = x.creditoComprasIbs.add(k.ibs());
+                    }
+                }
+                case DEVOLUCAO_COMPRA -> {
+                    x.devolucaoCompraCbs = x.devolucaoCompraCbs.add(k.cbs());
+                    x.devolucaoCompraIbs = x.devolucaoCompraIbs.add(k.ibs());
+                }
+                default -> {
+                    // FORA não é enviado
+                }
+            }
+            String chave = it.tipo().rotulo() + "|" + (it.categoria() == null ? "" : it.categoria().rotulo());
+            porCategoria.merge(chave, new BigDecimal[] { k.vBC(), k.cbs(), k.ibs() }, ProjecaoService::somar3);
+            itensPorCategoria.merge(chave, 1, Integer::sum);
+        }
+        porCategoria.forEach((k, v) -> {
+            String[] s = k.split("\\|", -1);
+            c.porCategoria.add(new ResultadoProjecao.Linha(s[0], s[1], itensPorCategoria.getOrDefault(k, 0), v[0], v[1], v[2]));
+        });
+        for (DespesaPedida dp : despesas) {
+            ContaContabil conta = d.contas.get(dp.conta());
+            String cct = dp.cClassTrib() == null || dp.cClassTrib().isBlank() ? INTEGRAL : dp.cClassTrib();
+            int modelo = dp.modelo() == null ? 91 : ImportacaoProjecao.modeloCalculo(dp.modelo());
+            BigDecimal[] v = porDespesa.getOrDefault((conta.codigo == null ? conta.descricao : conta.codigo) + "|" + cct + "|" + modelo,
+                    new BigDecimal[] { BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO });
+            c.despesas.add(new ResultadoProjecao.DespesaUsada(conta.codigo, conta.descricao, conta.origem, cct, modelo, v[0], v[1], v[2]));
+        }
+
+        // estoque (só a partir de 2027: o crédito presumido é do estoque existente na abertura de 2027)
+        aplicarEstoque(c, meses, p.estoque(), cp.ano());
+        // apuração mês a mês, com saldo credor transportado
+        BigDecimal saldoCbs = BigDecimal.ZERO;
+        BigDecimal saldoIbs = BigDecimal.ZERO;
+        Mes t = c.total;
+        t.mes = "Total";
+        for (Mes x : meses.values()) {
+            BigDecimal liqCbs = x.getCbsBruta().subtract(x.getCreditosCbs()).subtract(saldoCbs);
+            BigDecimal liqIbs = x.getIbsBruto().subtract(x.getCreditosIbs()).subtract(saldoIbs);
+            x.cbsRecolher = liqCbs.max(BigDecimal.ZERO);
+            x.ibsRecolher = liqIbs.max(BigDecimal.ZERO);
+            saldoCbs = liqCbs.signum() < 0 ? liqCbs.negate() : BigDecimal.ZERO;
+            saldoIbs = liqIbs.signum() < 0 ? liqIbs.negate() : BigDecimal.ZERO;
+            x.saldoCredorCbs = saldoCbs;
+            x.saldoCredorIbs = saldoIbs;
+            // 2027+: CBS e IBS no lugar de PIS/Cofins (ICMS continua); 2026: valores de teste são informativos
+            x.cargaCenario = c.substituiPisCofins ? x.cbsRecolher.add(x.ibsRecolher).add(x.icms) : x.cargaAtual;
+            x.diferenca = x.cargaCenario.subtract(x.cargaAtual);
+            somarTotal(t, x);
+            c.meses.add(x);
+        }
+        t.saldoCredorCbs = saldoCbs;
+        t.saldoCredorIbs = saldoIbs;
+        if (!c.rejeitados.isEmpty()) {
+            c.avisos.add(c.rejeitados.size() + " item(ns) foram recusados pela calculadora oficial (base estimada de "
+                    + moeda(c.baseRejeitada) + ") e ficaram fora dos totais: veja a lista e corrija a classificação.");
+        }
+        if (vendasSemNcm[0].signum() > 0) {
+            c.avisos.add("Vendas sem NCM (" + moeda(vendasSemNcm[0]) + ", do resumo por CFOP do SPED – C190 –, que não tem os "
+                    + "itens): calculadas como tributação integral (000001). Se a empresa vende produtos com redução ou alíquota "
+                    + "zero, envie os XMLs de saída para classificar item a item; senão o débito fica superestimado.");
+        }
+        List<String> semApuracao = c.meses.stream().filter(x -> x.cargaAtual.signum() == 0).map(x -> x.mesOrigem).toList();
+        if (!semApuracao.isEmpty()) {
+            c.avisos.add("Mês(es) sem apuração de PIS, Cofins e ICMS no envio: " + String.join(", ", semApuracao)
+                    + ". A comparação desses meses fica sem a carga atual; envie a EFD ou informe os valores na tela.");
+        }
+        if (c.comprasSimples.signum() > 0) {
+            c.avisos.add("Compras de fornecedores do Simples Nacional (" + moeda(c.comprasSimples) + ") não entraram no crédito: "
+                    + "o crédito é o IBS/CBS destacado pelo fornecedor, que depende do DAS dele.");
+        }
+        if (saldoCbs.signum() > 0 || saldoIbs.signum() > 0) {
+            c.avisos.add("Saldo credor no fim do período: CBS " + moeda(saldoCbs) + ", IBS " + moeda(saldoIbs)
+                    + " (pode ser compensado nos meses seguintes ou ressarcido, conforme a LC 214/2025).");
+        }
+        return c;
+    }
+
+    /** NCM/NBS + documento → CST e cClassTrib: o do documento; senão a sugestão da classificação em lote; senão 000001. */
+    private String[] classificacao(Grupo g, LocalDate data, Map<String, Candidata> cache) {
+        if (g.cClassTrib() != null && g.cClassTrib().matches("\\d{6}")) {
+            return new String[] { g.cst() != null ? g.cst() : g.cClassTrib().substring(0, 3), g.cClassTrib() };
+        }
+        String codigo = g.nbs() != null ? g.nbs() : g.ncm();
+        if (codigo == null || g.tipo() == Tipo.FORA) {
+            return new String[] { "000", INTEGRAL };
+        }
+        String chave = (g.nbs() != null ? "NBS" : "NCM") + codigo + "|" + g.modelo() + "|" + data.getYear();
+        Candidata c = cache.computeIfAbsent(chave, k -> {
+            try {
+                AnaliseNomenclatura an = catalogo.analisar(g.nbs() != null ? BaseOficial.Tipo.NBS : BaseOficial.Tipo.NCM,
+                        codigo, data, g.modelo());
+                if (an == null || !an.valida()) {
+                    return SEM;
+                }
+                return an.especificas().stream().filter(Candidata::dfeCompativel).filter(x -> !x.condicional()).findFirst()
+                        .orElse(SEM);
+            } catch (RuntimeException e) {
+                return SEM;
+            }
+        });
+        return c == SEM ? new String[] { "000", INTEGRAL } : new String[] { c.cst(), c.cClassTrib() };
+    }
+
+    /** Marcador de "sem sugestão" no cache (ConcurrentHashMap não aceita null). */
+    private static final Candidata SEM = new Candidata(INTEGRAL, "000", null, null, null, null, null, null, false, false,
+            null, null, null, null, true);
+
+    private List<Calculo> calcularBloco(List<ItemEnvio> bloco, YearMonth mes, int municipio, String uf, CenarioPedido cp) {
+        Map<String, Object> op = new LinkedHashMap<>();
+        op.put("id", "projecao-" + mes);
+        op.put("versao", "1.0.0");
+        op.put("dhFatoGerador", mes.atDay(15) + "T12:00:00-03:00");
+        op.put("municipio", municipio);
+        if (uf != null) {
+            op.put("uf", uf);
+        }
+        op.put("tpDoc", bloco.get(0).modelo());
+        List<Map<String, Object>> lista = new ArrayList<>();
+        for (int i = 0; i < bloco.size(); i++) {
+            ItemEnvio it = bloco.get(i);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("numero", i + 1);
+            if (it.nomenclatura() != null) {
+                m.put(it.nomenclatura().length() == 9 ? "nbs" : "ncm", it.nomenclatura());
+            }
+            m.put("cst", it.cst());
+            m.put("cClassTrib", it.cClassTrib());
+            if (it.componentes() != null) {
+                m.put("gComponentesBC", it.componentes());
+            } else {
+                m.put("baseCalculo", it.base());
+            }
+            if (cp.ano() >= 2027) {
+                Map<String, Object> a = new LinkedHashMap<>();
+                a.put("cbs", cp.cbs());
+                a.put("ibsEstadual", cp.ibsUf());
+                a.put("ibsMunicipal", cp.ibsMun());
+                m.put("aliquotasNominais", a);
+            }
+            lista.add(m);
+        }
+        op.put("itens", lista);
+        ApiResposta resp = api.postJson(Api.RG, EndpointsReceita.RG_CALCULO_OBSERVABILIDADE, op);
+        List<Calculo> r = new ArrayList<>();
+        if (!resp.ok()) {
+            String msg = api.mensagemErro(resp);
+            bloco.forEach(it -> r.add(new Calculo(it, null, null, null, "operação recusada: " + msg)));
+            return r;
+        }
+        Map<Integer, Object> porItem = new HashMap<>();
+        for (Object obj : J.list(api.jsonObjeto(resp), "objetos")) {
+            Integer n = J.inteiro(obj, "nObj");
+            if (n != null) {
+                porItem.put(n, obj);
+            }
+        }
+        for (int i = 0; i < bloco.size(); i++) {
+            Object obj = porItem.get(i + 1);
+            ItemEnvio it = bloco.get(i);
+            if (obj == null) {
+                r.add(new Calculo(it, null, null, null, "a calculadora não devolveu o item"));
+                continue;
+            }
+            String estado = J.str(obj, "estadoItem");
+            if (!"CALCULADO".equals(estado) && !"CALCULO_SIMULADO".equals(estado)) {
+                List<String> erros = new ArrayList<>();
+                for (Object e : J.list(obj, "erros")) {
+                    erros.add(J.str(e, "code") + " – " + J.str(e, "detail"));
+                }
+                r.add(new Calculo(it, null, null, null, erros.isEmpty() ? "item não calculado (" + estado + ")" : String.join(" | ", erros)));
+                continue;
+            }
+            Object g = J.get(obj, "tribCalc", "IBSCBS", "gIBSCBS");
+            BigDecimal ibs = Valores.zeroSeNulo(J.num(g, "gIBSUF", "vIBSUF")).add(Valores.zeroSeNulo(J.num(g, "gIBSMun", "vIBSMun")));
+            r.add(new Calculo(it, Valores.zeroSeNulo(J.num(g, "vBC")), Valores.zeroSeNulo(J.num(g, "gCBS", "vCBS")), ibs, null));
+        }
+        return r;
+    }
+
+    // ------------------------------------------------------------------ auxiliares
+
+    /** Valor da conta em cada mês do histórico; sem valores nesses meses (período diferente), o total rateado por eles. */
+    static Map<YearMonth, BigDecimal> valoresPorMes(ContaContabil conta, List<YearMonth> origem) {
+        Map<YearMonth, BigDecimal> r = new LinkedHashMap<>();
+        Map<Integer, BigDecimal> porMesDoAno = new HashMap<>();
+        conta.porMes.forEach((m, v) -> porMesDoAno.merge(m.getMonthValue(), v, BigDecimal::add));
+        boolean algum = origem.stream().anyMatch(m -> porMesDoAno.containsKey(m.getMonthValue()));
+        if (algum) {
+            for (YearMonth m : origem) {
+                BigDecimal v = porMesDoAno.get(m.getMonthValue());
+                if (v != null && v.signum() > 0) {
+                    r.put(m, v);
+                }
+            }
+            return r;
+        }
+        BigDecimal total = conta.total();
+        BigDecimal parte = total.divide(BigDecimal.valueOf(origem.size()), 2, RoundingMode.HALF_EVEN);
+        origem.forEach(m -> r.put(m, parte));
+        return r;
+    }
+
+    private static void aplicarEstoque(Cenario c, Map<YearMonth, Mes> meses, EstoquePedido e, int ano) {
+        if (e == null || e.valor() == null || e.valor().signum() <= 0 || e.percentual() == null || e.percentual().signum() <= 0) {
+            return;
+        }
+        if (ano < 2027) {
+            c.avisos.add("Crédito presumido do estoque não se aplica a 2026 (é do estoque existente na abertura de 2027).");
+            return;
+        }
+        if (e.percentual().compareTo(CEM) > 0) {
+            throw new ErroNegocio("Percentual do crédito do estoque acima de 100%.");
+        }
+        int parcelas = e.parcelas() == null || e.parcelas() < 1 ? 12 : Math.min(e.parcelas(), 60);
+        int inicio = e.mesPrimeiraParcela() == null || e.mesPrimeiraParcela() < 1 || e.mesPrimeiraParcela() > 12 ? 2 : e.mesPrimeiraParcela();
+        BigDecimal credito = e.valor().multiply(e.percentual()).divide(CEM, 2, RoundingMode.HALF_EVEN);
+        BigDecimal parcela = credito.divide(BigDecimal.valueOf(parcelas), 2, RoundingMode.HALF_EVEN);
+        int usadas = 0;
+        for (Mes x : meses.values()) {
+            int m = YearMonth.parse(x.mes).getMonthValue();
+            if (m >= inicio && m < inicio + parcelas) {
+                x.creditoEstoque = parcela;
+                usadas++;
+            }
+        }
+        c.avisos.add("Crédito presumido do estoque: " + moeda(credito) + " em " + parcelas + " parcela(s) de " + moeda(parcela)
+                + "; " + usadas + " parcela(s) caem nos meses projetados.");
+    }
+
+    /** Tributos atuais do mês: apuração informada na tela ou a do SPED. */
+    private static void atual(DadosProjecao d, YearMonth m, Parametros p, Mes x) {
+        ApuracaoInformada inf = p.apuracoes() == null ? null : p.apuracoes().get(m.toString());
+        Apuracao a = d.apuracoes.get(m);
+        x.pis = inf != null && inf.pis() != null ? inf.pis() : a == null ? BigDecimal.ZERO : Valores.zeroSeNulo(a.pis);
+        x.cofins = inf != null && inf.cofins() != null ? inf.cofins() : a == null ? BigDecimal.ZERO : Valores.zeroSeNulo(a.cofins);
+        x.icms = inf != null && inf.icms() != null ? inf.icms() : a == null ? BigDecimal.ZERO : Valores.zeroSeNulo(a.icms);
+        x.cargaAtual = x.pis.add(x.cofins).add(x.icms);
+    }
+
+    private static void conciliacao(DadosProjecao d, List<YearMonth> origem, ResultadoProjecao r) {
+        BigDecimal vendas = BigDecimal.ZERO;
+        BigDecimal devolucoes = BigDecimal.ZERO;
+        for (Map.Entry<Grupo, Soma> e : d.grupos.entrySet()) {
+            if (!origem.contains(e.getKey().mes())) {
+                continue;
+            }
+            if (e.getKey().tipo() == Tipo.VENDA) {
+                vendas = vendas.add(e.getValue().valorOperacao());
+            } else if (e.getKey().tipo() == Tipo.DEVOLUCAO_VENDA) {
+                devolucoes = devolucoes.add(e.getValue().valorOperacao());
+            }
+        }
+        r.conciliacao.put("vendas", vendas);
+        r.conciliacao.put("devolucoes", devolucoes);
+        r.conciliacao.put("vendasLiquidas", vendas.subtract(devolucoes));
+        BigDecimal m210 = BigDecimal.ZERO;
+        boolean temM210 = false;
+        for (YearMonth m : origem) {
+            Apuracao a = d.apuracoes.get(m);
+            if (a != null && a.receitaBruta != null) {
+                m210 = m210.add(a.receitaBruta);
+                temM210 = true;
+            }
+        }
+        if (temM210) {
+            r.conciliacao.put("receitaEfdContribuicoes", m210);
+            r.conciliacao.put("diferencaEfdContribuicoes", vendas.subtract(devolucoes).subtract(m210));
+        }
+        BigDecimal contabil = BigDecimal.ZERO;
+        boolean temContabil = false;
+        for (ContaContabil c : d.contas) {
+            if (c.tipo == ContaContabil.Tipo.RECEITA && !c.sintetica) {
+                for (Map.Entry<YearMonth, BigDecimal> v : valoresPorMes(c, origem).entrySet()) {
+                    contabil = contabil.add(v.getValue());
+                    temContabil = true;
+                }
+            }
+        }
+        if (temContabil) {
+            r.conciliacao.put("receitaContabil", contabil);
+        }
+    }
+
+    private void premissas(ResultadoProjecao r, DadosProjecao d, Parametros p, BigDecimal fv, BigDecimal fc) {
+        List<String> l = r.premissas;
+        l.add("Histórico de " + r.periodoOrigem + " repetido mês a mês no ano de cada cenário"
+                + (fv.compareTo(BigDecimal.ONE) != 0 || fc.compareTo(BigDecimal.ONE) != 0
+                        ? ", com ajuste de " + pct(fv) + " nas vendas e " + pct(fc) + " nas compras e despesas" : "")
+                + ".");
+        l.add("IBS e CBS de cada item calculados pela calculadora oficial da Receita (" + api.baseUrl(Api.RG)
+                + "), com o movimento agregado por mês, natureza, documento, NCM/NBS e classificação: pode haver diferença "
+                + "de centavos em relação ao cálculo nota a nota.");
+        l.add("Base de cálculo: nos itens de NF-e/NFC-e com NCM, a calculadora monta a base a partir dos componentes das notas "
+                + "(produtos, frete, seguro, outras despesas, descontos, ICMS, PIS/Cofins...) conforme a vigência de cada tributo no "
+                + "ano; nos demais (resumo do SPED sem NCM, energia, comunicação, fretes, serviços e despesas), a base enviada é "
+                + "valor − descontos − ICMS (LC 214/2025, art. 12, § 2º), porque sem NCM a calculadora não aplica as deduções.");
+        l.add("Classificação: a das notas quando informada; senão a sugerida pelo NCM/NBS (anexo da LC 214/2025, como na "
+                + "classificação em lote); sem anexo, 000001 (tributação integral).");
+        l.add("Créditos: compras e aquisições com CFOP de aquisição (mercadorias, insumos, ativo, uso e consumo, energia, "
+                + "comunicação, fretes e serviços), menos as devoluções; compras de fornecedores do Simples não entram. Despesas do "
+                + "balancete só entram quando marcadas, com a classificação escolhida. O crédito depende da extinção do débito "
+                + "pelo fornecedor e da documentação.");
+        l.add("Tributos atuais: PIS e Cofins a recolher (EFD Contribuições, M200/M600) e ICMS a recolher (EFD ICMS/IPI, E110), "
+                + "ou os valores informados na tela. Em 2027 em diante a CBS substitui o PIS e a Cofins; o ICMS do histórico é mantido. "
+                + "Não considera IPI, Imposto Seletivo, IRPJ/CSLL nem regimes específicos.");
+        if (p.estoque() != null && p.estoque().valor() != null && p.estoque().valor().signum() > 0) {
+            l.add("Crédito presumido do estoque (LC 214/2025, art. 381): " + moeda(p.estoque().valor()) + " × "
+                    + p.estoque().percentual().stripTrailingZeros().toPlainString().replace('.', ',')
+                    + "%, percentual informado pelo escritório – confirme na lei o percentual do regime da empresa"
+                    + ("2".equals(d.incidencia) ? " (a EFD Contribuições indica regime cumulativo)" : "") + ".");
+            r.estoque.put("valor", p.estoque().valor());
+            r.estoque.put("percentual", p.estoque().percentual());
+            r.estoque.put("parcelas", p.estoque().parcelas());
+            r.estoque.put("mesPrimeiraParcela", p.estoque().mesPrimeiraParcela());
+            r.estoque.put("credito", p.estoque().valor().multiply(p.estoque().percentual()).divide(CEM, 2, RoundingMode.HALF_EVEN));
+        }
+        l.add("Cenário de 2026 (alíquota de teste): valores informativos – em 2026 a CBS e o IBS de teste não aumentam a carga; a "
+                + "comparação mantém PIS, Cofins e ICMS.");
+    }
+
+    private static String pct(BigDecimal fator) {
+        return (fator.subtract(BigDecimal.ONE).multiply(CEM).setScale(2, RoundingMode.HALF_EVEN).stripTrailingZeros()
+                .toPlainString() + "%").replace('.', ',');
+    }
+
+    private static Map<String, BigDecimal> escalar(Map<String, BigDecimal> c, BigDecimal fator) {
+        Map<String, BigDecimal> r = new LinkedHashMap<>();
+        c.forEach((k, v) -> {
+            BigDecimal x = v.multiply(fator).setScale(2, RoundingMode.HALF_EVEN);
+            if (x.signum() != 0) {
+                r.put(k, x);
+            }
+        });
+        return r;
+    }
+
+    private static BigDecimal[] somar3(BigDecimal[] a, BigDecimal[] b) {
+        return new BigDecimal[] { a[0].add(b[0]), a[1].add(b[1]), a[2].add(b[2]) };
+    }
+
+    private static void somarTotal(Mes t, Mes x) {
+        t.pis = t.pis.add(x.pis);
+        t.cofins = t.cofins.add(x.cofins);
+        t.icms = t.icms.add(x.icms);
+        t.cargaAtual = t.cargaAtual.add(x.cargaAtual);
+        t.baseVendas = t.baseVendas.add(x.baseVendas);
+        t.debitoCbs = t.debitoCbs.add(x.debitoCbs);
+        t.debitoIbs = t.debitoIbs.add(x.debitoIbs);
+        t.devolucaoVendaCbs = t.devolucaoVendaCbs.add(x.devolucaoVendaCbs);
+        t.devolucaoVendaIbs = t.devolucaoVendaIbs.add(x.devolucaoVendaIbs);
+        t.baseCompras = t.baseCompras.add(x.baseCompras);
+        t.creditoComprasCbs = t.creditoComprasCbs.add(x.creditoComprasCbs);
+        t.creditoComprasIbs = t.creditoComprasIbs.add(x.creditoComprasIbs);
+        t.devolucaoCompraCbs = t.devolucaoCompraCbs.add(x.devolucaoCompraCbs);
+        t.devolucaoCompraIbs = t.devolucaoCompraIbs.add(x.devolucaoCompraIbs);
+        t.creditoDespesasCbs = t.creditoDespesasCbs.add(x.creditoDespesasCbs);
+        t.creditoDespesasIbs = t.creditoDespesasIbs.add(x.creditoDespesasIbs);
+        t.creditoEstoque = t.creditoEstoque.add(x.creditoEstoque);
+        t.cbsRecolher = t.cbsRecolher.add(x.cbsRecolher);
+        t.ibsRecolher = t.ibsRecolher.add(x.ibsRecolher);
+        t.cargaCenario = t.cargaCenario.add(x.cargaCenario);
+        t.diferenca = t.diferenca.add(x.diferenca);
+    }
+
+    static String moeda(BigDecimal v) {
+        return "R$ " + String.format(java.util.Locale.of("pt", "BR"), "%,.2f", v == null ? BigDecimal.ZERO : v);
+    }
+}

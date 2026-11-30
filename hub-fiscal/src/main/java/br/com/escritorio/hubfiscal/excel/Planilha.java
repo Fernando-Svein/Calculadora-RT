@@ -76,7 +76,8 @@ public class Planilha implements AutoCloseable {
     private static final String ZEBRA = "F4F6F9";
     private static final String FUNDO_TOTAL = "E3EAF4";
     /** Linhas de total: a primeira célula começa com um destes textos (ex.: "TOTAL GERAL", "Subtotal – ..."). */
-    private static final List<String> PREFIXOS_TOTAL = List.of("TOTAL", "Subtotal");
+    // exatos: a 1ª coluna de várias abas é o nome da empresa, e "TOTAL DISTRIBUIDORA LTDA" não é linha de total
+    private static final List<String> PREFIXOS_TOTAL = List.of("TOTAL GERAL", "Subtotal – ");
     /** Altura de uma linha de texto (Calibri 11) e limite de linhas visíveis por célula. */
     private static final float ALTURA_LINHA = 15f;
     private static final int MAX_LINHAS = 6;
@@ -327,6 +328,14 @@ public class Planilha implements AutoCloseable {
      * status, ou -1.
      */
     public void abaTabela(String nome, List<Coluna> colunas, List<Object[]> linhas, int colunaStatus) {
+        abaTabela(nome, colunas, linhas, colunaStatus, colunaStatus >= 0 ? colunaStatus + 1 : 0);
+    }
+
+    /**
+     * Aba tabular com o número de colunas congeladas à esquerda informado (as que ficam visíveis ao rolar para o lado),
+     * independente da posição da coluna de status.
+     */
+    public void abaTabela(String nome, List<Coluna> colunas, List<Object[]> linhas, int colunaStatus, int colunasFixas) {
         SXSSFSheet sh = wb.createSheet(nome);
         Row cab = sh.createRow(0);
         cab.setHeightInPoints(32);
@@ -357,7 +366,7 @@ public class Planilha implements AutoCloseable {
                 row.setHeightInPoints(altura * ALTURA_LINHA);
             }
         }
-        sh.createFreezePane(colunaStatus >= 0 ? colunaStatus + 1 : 0, 1);
+        sh.createFreezePane(Math.max(0, colunasFixas), 1);
         if (!colunas.isEmpty()) {
             sh.setAutoFilter(new CellRangeAddress(0, Math.max(r - 1, 1), 0, colunas.size() - 1));
         }

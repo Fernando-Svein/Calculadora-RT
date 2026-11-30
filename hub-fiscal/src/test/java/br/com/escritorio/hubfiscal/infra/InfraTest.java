@@ -21,7 +21,7 @@ class InfraTest {
 
     static HubProperties props(int lotesSimultaneos, int resultadosPorUsuario) {
         return new HubProperties("http://127.0.0.1:1/api", "http://127.0.0.1:1/api", null, 4, 60, null, null, null, null,
-                null, null, null, lotesSimultaneos, resultadosPorUsuario);
+                null, null, null, lotesSimultaneos, resultadosPorUsuario, null, null, 0);
     }
 
     @Test

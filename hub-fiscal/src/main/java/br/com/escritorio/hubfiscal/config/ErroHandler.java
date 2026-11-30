@@ -1,5 +1,6 @@
 package br.com.escritorio.hubfiscal.config;
 
+import br.com.escritorio.hubfiscal.infra.AlertaService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -16,6 +17,12 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 public class ErroHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ErroHandler.class);
+
+    private final AlertaService alertas;
+
+    public ErroHandler(AlertaService alertas) {
+        this.alertas = alertas;
+    }
 
     /** Erro previsível causado pela entrada do usuário (arquivo inválido, parâmetro errado...). */
     public static class ErroNegocio extends RuntimeException {
@@ -120,6 +127,8 @@ public class ErroHandler {
     public ProblemDetail geral(Exception e) {
         String codigo = java.util.UUID.randomUUID().toString().substring(0, 8);
         log.error("Erro inesperado no hub [ref {}]", codigo, e);
+        alertas.avisar("Erro interno", "falha inesperada (ref " + codigo + ", " + e.getClass().getSimpleName()
+                + "). Detalhes no log do hub.");
         ProblemDetail p = ProblemDetail.forStatusAndDetail(HttpStatus.INTERNAL_SERVER_ERROR,
                 "Ocorreu um erro inesperado. Se persistir, informe ao administrador o código " + codigo + ".");
         p.setTitle("Erro interno do hub");

@@ -64,6 +64,26 @@ public class ProxyController {
             headers.add(EndpointsReceita.CABECALHO_DADOS_SIMULADOS, resp.aviso());
         }
         int status = resp.status() == 0 ? HttpStatus.BAD_GATEWAY.value() : resp.status();
-        return ResponseEntity.status(status).headers(headers).body(resp.corpo());
+        return ResponseEntity.status(status).headers(headers).body(status >= 400 ? semDetalhesInternos(resp.corpo()) : resp.corpo());
+    }
+
+    /**
+     * Erro da calculadora sem os campos que só revelam a estrutura interna ({@code instance}: caminho no servidor da
+     * calculadora; {@code type}: endereço http://127.0.0.1/errors/...). Título, mensagem e a lista de erros oficiais
+     * (códigos REG-xxx) continuam como a calculadora devolveu.
+     */
+    byte[] semDetalhesInternos(byte[] corpo) {
+        try {
+            Object j = client.mapper().readValue(corpo, Object.class);
+            if (j instanceof java.util.Map<?, ?> m && (m.containsKey("instance") || m.containsKey("type"))) {
+                java.util.Map<?, ?> copia = new java.util.LinkedHashMap<>(m);
+                copia.remove("instance");
+                copia.remove("type");
+                return client.mapper().writeValueAsBytes(copia);
+            }
+        } catch (RuntimeException e) {
+            // não é JSON: devolve como veio
+        }
+        return corpo;
     }
 }

@@ -4,7 +4,7 @@
 #     sudo bash /opt/hub-fiscal/scripts/linux/instalar.sh
 #
 # O que faz (leva de 10 a 20 minutos, a maior parte compilando):
-#   1. instala git, curl e jq
+#   1. instala git, curl, jq, sqlite3, gnupg e rsync
 #   2. cria o usuário de sistema "hubfiscal" (sem login), dono dos arquivos e dos processos
 #   3. baixa o Java 25 (Eclipse Temurin) para tools/
 #   4. baixa as calculadoras oficiais do GitHub da Receita, gera o banco oficial e compila os três serviços
@@ -12,6 +12,7 @@
 #   6. agenda a verificação de atualização das calculadoras todo dia às 03:00
 #   7. se o firewall (ufw) estiver ativo, libera a porta 8090 só para redes internas
 #   8. rotação diária dos logs (30 dias) e backup diário de dados/ às 02:30 (14 cópias em backups/)
+#   9. cria /etc/hubfiscal (ajustes do servidor: hub.yml, chave e destino do backup) e liga o fail2ban nos logins do hub
 # Pode ser rodado de novo sem problema: o que já estiver pronto é mantido.
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/comum.sh"
@@ -23,7 +24,7 @@ principal() {
 
   etapa "Pacotes do sistema (git, curl, jq)"
   export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq && apt-get install -y -qq git curl jq ca-certificates tar unzip sqlite3 >/dev/null || morrer "apt-get falhou (a VM tem internet?)"
+  apt-get update -qq && apt-get install -y -qq git curl jq ca-certificates tar unzip sqlite3 gnupg rsync >/dev/null || morrer "apt-get falhou (a VM tem internet?)"
   ok "Pacotes instalados"
 
   etapa "Usuário do serviço ($USUARIO_SERVICO)"
@@ -59,6 +60,7 @@ principal() {
   escrever_unidade_hub
   escrever_agendamento
   configurar_logs_e_backup
+  configurar_seguranca
   systemctl daemon-reload
   systemctl enable hubfiscal-calc-rg hubfiscal-calc-sn hubfiscal hubfiscal-atualizacao.timer --quiet
   systemctl start hubfiscal-atualizacao.timer

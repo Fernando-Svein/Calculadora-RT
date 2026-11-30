@@ -65,6 +65,8 @@
       let emp = null;
       async function carregar() {
         atividades = await Hub.atividadesSimples(inpData.value, selTipo.value);
+        // a lista chega depois que o usuário já saiu da tela: não há o que atualizar
+        if (!selAtiv.isConnected) return;
         const antes = selAtiv.value;
         selAtiv.innerHTML = atividades.map((a) => `<option value="${a.codigo}">${a.codigo} – ${esc(a.descricao.substring(0, 80))}</option>`).join('');
         if (antes && atividades.some((a) => a.codigo === antes)) selAtiv.value = antes;

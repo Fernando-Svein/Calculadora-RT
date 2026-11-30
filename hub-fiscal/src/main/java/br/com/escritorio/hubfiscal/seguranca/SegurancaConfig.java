@@ -2,6 +2,8 @@ package br.com.escritorio.hubfiscal.seguranca;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -25,10 +27,13 @@ import org.springframework.security.web.access.AccessDeniedHandler;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import br.com.escritorio.hubfiscal.config.HubProperties;
+import br.com.escritorio.hubfiscal.infra.AlertaService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -47,7 +52,7 @@ public class SegurancaConfig {
     private static final String[] PUBLICOS = {
             "/login.html", "/css/**", "/js/tema.js", "/js/login.js", "/js/marca.js", "/favicon.ico", "/error",
             "/marca", "/marca/logo",
-            "/auth/csrf", "/auth/estado", "/auth/login", "/auth/primeiro-acesso" };
+            "/auth/csrf", "/auth/estado", "/auth/login", "/auth/primeiro-acesso", "/saude" };
 
     /**
      * Content-Security-Policy: scripts, estilos e conexões só do próprio hub. As telas não usam atributos style
@@ -77,14 +82,17 @@ public class SegurancaConfig {
     }
 
     @Bean
-    SecurityFilterChain filtroSeguranca(HttpSecurity http, SecurityContextRepository contexto, UsuarioRepositorio repo)
-            throws Exception {
+    SecurityFilterChain filtroSeguranca(HttpSecurity http, SecurityContextRepository contexto, UsuarioRepositorio repo,
+            HubProperties props, AlertaService alertas) throws Exception {
+        // cookie do token CSRF legível pela tela (padrão SPA), com SameSite; o Secure é ligado sozinho em HTTPS
+        CookieCsrfTokenRepository tokens = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        tokens.setCookieCustomizer(c -> c.sameSite("Lax"));
         http
                 .authorizeHttpRequests(a -> a
                         .requestMatchers(PUBLICOS).permitAll()
                         .requestMatchers("/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
-                .csrf(c -> c.spa())
+                .csrf(c -> c.spa().csrfTokenRepository(tokens))
                 .securityContext(s -> s.securityContextRepository(contexto))
                 .formLogin(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
@@ -101,7 +109,9 @@ public class SegurancaConfig {
                         .referrerPolicy(r -> r.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.SAME_ORIGIN))
                         .addHeaderWriter(new StaticHeadersWriter("Permissions-Policy",
                                 "camera=(), microphone=(), geolocation=(), payment=(), usb=()")))
-                .addFilterBefore(new UsuarioAtivoFilter(repo, contexto), AuthorizationFilter.class);
+                .addFilterBefore(new UsuarioAtivoFilter(repo, contexto, Duration.ofHours(props.sessaoMaximaHoras())),
+                        AuthorizationFilter.class)
+                .addFilterAfter(new LimiteUsoFilter(props, alertas), UsuarioAtivoFilter.class);
         return http.build();
     }
 
@@ -144,10 +154,12 @@ public class SegurancaConfig {
 
         private final UsuarioRepositorio repo;
         private final SecurityContextRepository contexto;
+        private final Duration duracaoMaxima;
 
-        UsuarioAtivoFilter(UsuarioRepositorio repo, SecurityContextRepository contexto) {
+        UsuarioAtivoFilter(UsuarioRepositorio repo, SecurityContextRepository contexto, Duration duracaoMaxima) {
             this.repo = repo;
             this.contexto = contexto;
+            this.duracaoMaxima = duracaoMaxima;
         }
 
         @Override
@@ -155,6 +167,13 @@ public class SegurancaConfig {
                 throws ServletException, IOException {
             Authentication auth = SecurityContextHolder.getContext().getAuthentication();
             if (auth != null && auth.getPrincipal() instanceof UsuarioSessao s) {
+                HttpSession sessao = req.getSession(false);
+                if (sessao != null && Instant.ofEpochMilli(sessao.getCreationTime()).plus(duracaoMaxima).isBefore(Instant.now())) {
+                    // a sessão expira por inatividade (8 h) e também por duração total, mesmo com uso contínuo
+                    encerrar(req);
+                    json(resp, 401, "Sessão encerrada", "A sessão atingiu a duração máxima. Entre novamente.", null);
+                    return;
+                }
                 Optional<Usuario> atual = repo.porId(s.id());
                 if (atual.isEmpty() || !atual.get().ativo()) {
                     encerrar(req);

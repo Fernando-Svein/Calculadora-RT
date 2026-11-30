@@ -1,0 +1,13 @@
+# Avisa (com pull request pronto) quando sai versão nova das bibliotecas do hub ou das ações do GitHub,
+# principalmente correções de segurança. Os PRs passam pelo CI antes de qualquer merge.
+version: 2
+updates:
+  - package-ecosystem: maven
+    directory: /hub-fiscal
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

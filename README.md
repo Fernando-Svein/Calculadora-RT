@@ -59,8 +59,18 @@ Depois do `criar-admin`, o administrador cadastra a equipe em **Sistema → Usu�
 - cada usuário novo recebe uma **senha provisória**, mostrada uma única vez, que ele troca no primeiro acesso;
 - perfis: **Usuário** (usa as ferramentas liberadas para ele) e **Administrador** (todas as ferramentas e gestão de usuários);
 - **Desativar** bloqueia o acesso na hora; **Redefinir senha** gera nova provisória;
-- senhas com no mínimo 8 caracteres, letras e números (BCrypt); 5 erros seguidos bloqueiam o usuário por 15 minutos e 20 erros
-  do mesmo computador bloqueiam esse computador por 15 minutos; a sessão expira após 8 horas sem uso.
+- senhas com no mínimo 8 caracteres, letras e números (BCrypt); 5 erros seguidos bloqueiam o usuário **naquele computador**
+  por 15 minutos (errar a senha de alguém de propósito não trava a conta da pessoa); 30 erros do mesmo usuário vindos de
+  vários computadores bloqueiam a conta; 20 erros do mesmo computador bloqueiam esse computador; reativar o usuário ou
+  redefinir a senha desbloqueia;
+- a sessão expira após 8 horas sem uso e, mesmo em uso contínuo, após 12 horas (`hub.sessao-maxima-horas`);
+- limites por usuário (`hub.limites`) para lotes, planilhas/PDFs e cálculos: ao passar, o hub responde "tente novamente em…";
+- alertas de segurança (bloqueios, limite de uso, erro interno, backup com problema) vão para o log com `[ALERTA]` e, se
+  configurado `hub.alertas-url` em `/etc/hubfiscal/hub.yml` (ntfy, Discord ou Slack), também para o celular;
+- `/saude` responde `{"status":"ok"}` sem login, para monitores de disponibilidade;
+- no servidor: `hub.sh backup-chave` (backups criptografados), `BACKUP_DESTINO` em `/etc/hubfiscal/backup.conf` (cópia
+  fora da VM), `hub.sh backup-testar` (restauração conferida), fail2ban nos logins e `hub.sh firewall` (opcional).
+  Detalhes em `docs/MANUAL-OPERACAO.md` (seções 2.5, 6 e 7).
 
 ## Logo do escritório
 

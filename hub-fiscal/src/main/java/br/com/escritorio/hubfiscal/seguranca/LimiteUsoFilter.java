@@ -1,0 +1,119 @@
+package br.com.escritorio.hubfiscal.seguranca;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import br.com.escritorio.hubfiscal.config.HubProperties;
+import br.com.escritorio.hubfiscal.infra.AlertaService;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+/**
+ * Limite de uso por usuário nas operações que custam processamento: lotes (classificação, auditoria, importação no
+ * simulador), geração de planilhas e PDFs, e chamadas às calculadoras pelo proxy. Sem ele, um usuário (ou uma sessão
+ * roubada) podia enfileirar lotes de 600 MB sem parar e travar o hub para todos. Ao passar do limite: HTTP 429 com
+ * a hora de tentar de novo, e um aviso em {@link AlertaService}.
+ */
+class LimiteUsoFilter extends OncePerRequestFilter {
+
+    enum Categoria {
+        LOTES("processamentos em lote", Duration.ofMinutes(10)),
+        ARQUIVOS("planilhas e relatórios", Duration.ofMinutes(10)),
+        CALCULOS("cálculos nas calculadoras", Duration.ofMinutes(1));
+
+        final String descricao;
+        final Duration janela;
+
+        Categoria(String descricao, Duration janela) {
+            this.descricao = descricao;
+            this.janela = janela;
+        }
+    }
+
+    private record Contagem(Instant inicio, int quantidade) {
+    }
+
+    private final HubProperties.Limites limites;
+    private final AlertaService alertas;
+    private final Map<String, Contagem> contagens = new ConcurrentHashMap<>();
+
+    LimiteUsoFilter(HubProperties props, AlertaService alertas) {
+        this.limites = props.limites();
+        this.alertas = alertas;
+    }
+
+    /** Categoria da requisição (ou null quando não é limitada). {@code caminho} deve ser o canônico. */
+    static Categoria categoria(String metodo, String caminho) {
+        String c = caminho.toLowerCase(Locale.ROOT);
+        if ("POST".equals(metodo) && (c.equals("/hub/lote/classificacao") || c.equals("/hub/lote/auditoria")
+                || c.equals("/hub/simulador/importar"))) {
+            return Categoria.LOTES;
+        }
+        if (("GET".equals(metodo) && c.startsWith("/hub/lote/") && (c.endsWith("/excel") || c.endsWith("/parametrizacao")))
+                || ("POST".equals(metodo) && (c.equals("/hub/excel") || c.equals("/hub/relatorio/pdf")))) {
+            return Categoria.ARQUIVOS;
+        }
+        if (c.startsWith("/proxy/")) {
+            return Categoria.CALCULOS;
+        }
+        return null;
+    }
+
+    int limite(Categoria c) {
+        return switch (c) {
+            case LOTES -> limites.lotes();
+            case ARQUIVOS -> limites.arquivos();
+            case CALCULOS -> limites.calculos();
+        };
+    }
+
+    /** Conta mais um uso; devolve o momento em que a janela libera, ou null se ainda está dentro do limite. */
+    Instant registrar(String usuario, Categoria cat, Instant agora) {
+        if (contagens.size() > 2000) {
+            limpar();
+        }
+        Contagem n = contagens.compute(usuario + "|" + cat, (k, c) -> c == null || agora.isAfter(c.inicio().plus(cat.janela))
+                ? new Contagem(agora, 1) : new Contagem(c.inicio(), c.quantidade() + 1));
+        return n.quantidade() > limite(cat) ? n.inicio().plus(cat.janela) : null;
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest req, HttpServletResponse resp, FilterChain chain)
+            throws ServletException, IOException {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        Categoria cat = auth != null && auth.getPrincipal() instanceof UsuarioSessao
+                ? categoria(req.getMethod(), Ferramentas.caminhoCanonico(req)) : null;
+        if (cat != null) {
+            UsuarioSessao s = (UsuarioSessao) auth.getPrincipal();
+            Instant libera = registrar(String.valueOf(s.id()), cat, Instant.now());
+            if (libera != null) {
+                long seg = Math.max(1, Duration.between(Instant.now(), libera).toSeconds());
+                alertas.avisar("Limite de uso atingido",
+                        "o usuário \"" + s.login() + "\" passou de " + limite(cat) + " " + cat.descricao + " em "
+                                + cat.janela.toMinutes() + " minuto(s) (último pedido de " + req.getRemoteAddr() + ").");
+                resp.setHeader("Retry-After", String.valueOf(seg));
+                SegurancaConfig.json(resp, 429, "Limite de uso atingido", "Muitos " + cat.descricao
+                        + " em pouco tempo. Aguarde " + (seg >= 60 ? (seg / 60 + 1) + " minuto(s)" : seg + " segundo(s)")
+                        + " e tente de novo.", "LIMITE_USO");
+                return;
+            }
+        }
+        chain.doFilter(req, resp);
+    }
+
+    /** Remove janelas vencidas (quando o mapa cresce: usuários de muitas sessões ao longo do dia). */
+    void limpar() {
+        Instant agora = Instant.now();
+        contagens.entrySet().removeIf(e -> agora.isAfter(e.getValue().inicio().plus(Duration.ofMinutes(10))));
+    }
+}

@@ -25,7 +25,7 @@ import tools.jackson.databind.json.JsonMapper;
 class ConferenciaOficialTest {
 
     private static final HubProperties PROPS = new HubProperties("http://127.0.0.1:1/api", "http://127.0.0.1:1/api", null,
-            2, 60, null, null, null, null, null, null, null, 1, 5);
+            2, 60, null, null, null, null, null, null, null, 1, 5, null, null, 0);
 
     /** Cliente que devolve a resposta dada e guarda os corpos enviados. */
     static class ClienteFalso extends ApiReceitaClient {

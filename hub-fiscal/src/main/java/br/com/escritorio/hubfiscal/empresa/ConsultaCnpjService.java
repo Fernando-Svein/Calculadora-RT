@@ -16,7 +16,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import br.com.escritorio.hubfiscal.config.ErroHandler.ErroNegocio;
 import br.com.escritorio.hubfiscal.config.HubProperties;
+import br.com.escritorio.hubfiscal.infra.CacheLimitado;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -55,7 +55,8 @@ public class ConsultaCnpjService {
      */
     private final List<String> urls;
     private final HttpClient http;
-    private final Map<String, Guardado> cache = new ConcurrentHashMap<>();
+    /** Últimos CNPJs consultados (24 h): limitado, para não crescer sem fim ao longo dos meses. */
+    private final CacheLimitado<String, Guardado> cache = new CacheLimitado<>(2_000);
 
     public ConsultaCnpjService(HubProperties props) {
         String cfg = props.consultaCnpjUrl().trim();

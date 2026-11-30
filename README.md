@@ -43,6 +43,9 @@ Todos os comandos: `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh <comando>`
 | `atualizar-hub` | Baixa a versão nova do Hub Fiscal desta branch, recompila e reinicia só o hub |
 | `testar` | Testa a classificação de cClassTrib numa cópia isolada do hub (porta 8091), conferindo na calculadora oficial. Não precisa de sudo |
 | `backup` | Copia `dados/` para `backups/` na hora (o automático roda todo dia às 02:30 e guarda as 14 últimas cópias) |
+| `backup-chave` | Cria a chave de criptografia dos backups (`/etc/hubfiscal/backup.senha`); guarde uma cópia fora da VM |
+| `backup-testar` | Restaura o último backup numa pasta temporária e confere bancos e usuários |
+| `firewall` | Mostra as portas abertas e, com confirmação, liga o firewall (ufw) só com SSH, web e hub |
 
 O resultado de cada verificação aparece em **Sistema → Situação do sistema** e em `logs/atualizacao.log`.
 
@@ -64,7 +67,7 @@ Depois do `criar-admin`, o administrador cadastra a equipe em **Sistema → Usu�
   vários computadores bloqueiam a conta; 20 erros do mesmo computador bloqueiam esse computador; reativar o usuário ou
   redefinir a senha desbloqueia;
 - a sessão expira após 8 horas sem uso e, mesmo em uso contínuo, após 12 horas (`hub.sessao-maxima-horas`);
-- limites por usuário (`hub.limites`) para lotes, planilhas/PDFs e cálculos: ao passar, o hub responde "tente novamente em…";
+- limites por usuário (`hub.limites`) para lotes, planilhas/PDFs, cálculos e consultas de CNPJ: ao passar, o hub responde "tente novamente em…";
 - alertas de segurança (bloqueios, limite de uso, erro interno, backup com problema) vão para o log com `[ALERTA]` e, se
   configurado `hub.alertas-url` em `/etc/hubfiscal/hub.yml` (ntfy, Discord ou Slack), também para o celular;
 - `/saude` responde `{"status":"ok"}` sem login, para monitores de disponibilidade;
@@ -132,6 +135,10 @@ da resposta oficial; a partir de 2027 a alíquota vai como nominal para a calcul
 Configuração em `hub.cenario-cbs` no `application.yml`.
 
 **Processamento em lote (com Excel):** classificar cadastro a partir de SPED/XML e auditar o IBS/CBS destacado nos XMLs.
+- Nos lotes, a mesma nota enviada mais de uma vez conta uma vez só, e notas com evento de cancelamento (XML `procEventoNFe`
+  enviado junto) ficam fora das vendas e da auditoria.
+- Validar XML no leiaute: nota inteira, grupo `NFe` ou só os grupos `IBSCBS` (o hub monta o formato que o validador
+  oficial exige), contra os XSD das notas técnicas.
 
 ## Estrutura
 

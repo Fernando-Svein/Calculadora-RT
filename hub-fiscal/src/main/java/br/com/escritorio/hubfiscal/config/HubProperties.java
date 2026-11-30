@@ -51,13 +51,15 @@ public record HubProperties(
     /**
      * Limites por usuário. {@code lotes}: processamentos (classificação, auditoria, importação no simulador) a cada 10
      * minutos; {@code arquivos}: planilhas e PDFs gerados a cada 10 minutos; {@code calculos}: chamadas às
-     * calculadoras pelo proxy por minuto.
+     * calculadoras (proxy e validação de XML) por minuto; {@code consultas}: consultas de CNPJ em serviços externos a
+     * cada 10 minutos.
      */
-    public record Limites(int lotes, int arquivos, int calculos) {
+    public record Limites(int lotes, int arquivos, int calculos, int consultas) {
         public Limites {
             lotes = lotes <= 0 ? 60 : lotes;
             arquivos = arquivos <= 0 ? 300 : arquivos;
             calculos = calculos <= 0 ? 1200 : calculos;
+            consultas = consultas <= 0 ? 60 : consultas;
         }
     }
 
@@ -107,7 +109,7 @@ public record HubProperties(
             resultadosPorUsuario = 5;
         }
         if (limites == null) {
-            limites = new Limites(0, 0, 0);
+            limites = new Limites(0, 0, 0, 0);
         }
         if (sessaoMaximaHoras <= 0) {
             sessaoMaximaHoras = 12;

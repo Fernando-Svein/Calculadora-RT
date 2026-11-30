@@ -125,7 +125,8 @@ ssh hub@hubfiscal
   conta continua entrando do computador dela); 30 erros do mesmo usuário vindos de vários computadores bloqueiam a
   conta; 20 erros de um computador em vários usuários bloqueiam o computador. Reativar o usuário ou redefinir a
   senha (tela Usuários) desbloqueia na hora.
-- **Limites de uso por usuário** (`hub.limites`): lotes e planilhas/PDFs a cada 10 minutos e cálculos por minuto.
+- **Limites de uso por usuário** (`hub.limites`): lotes, planilhas/PDFs e consultas de CNPJ a cada 10 minutos e
+  cálculos (inclusive a validação de XML) por minuto.
   Ao passar: HTTP 429 com "tente novamente em…" e um alerta. Protege contra abuso ou sessão roubada.
 - **Sessão:** expira após 8 h sem uso e, mesmo em uso contínuo, após 12 h (`hub.sessao-maxima-horas`).
 - **Alertas de segurança:** computador/conta bloqueados, limite de uso atingido, erro interno e backup com problema
@@ -308,7 +309,7 @@ No computador de desenvolvimento (Windows, branch `main`):
 | `retencao-resultados-minutos` | 240 | quanto tempo um resultado de lote fica disponível para download |
 | `resultados-por-usuario` | 5 | resultados de lote guardados por usuário; o mais antigo sai antes da retenção |
 | `lotes-simultaneos` | 2 | lotes processados ao mesmo tempo; os demais esperam na fila (a tela mostra "Na fila") |
-| `limites.lotes` / `arquivos` / `calculos` | 60 / 300 / 1200 | por usuário: lotes e planilhas/PDFs a cada 10 min, cálculos por minuto (429 ao passar) |
+| `limites.lotes` / `arquivos` / `calculos` / `consultas` | 60 / 300 / 1200 / 60 | por usuário: lotes, planilhas/PDFs e consultas de CNPJ (serviço externo) a cada 10 min, cálculos por minuto (429 ao passar) |
 | `sessao-maxima-horas` | 12 | duração máxima da sessão mesmo em uso (por inatividade: 8 h) |
 | `alertas-url` | `desativada` | endereço que recebe os alertas de segurança (ntfy, Discord ou Slack) |
 
@@ -355,6 +356,16 @@ Depois de alterar: `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh reiniciar`.
 |---|---|---|---|
 | `scripts/linux/hub.sh` (criar-admin) | token CSRF errado (403) | envia o cookie `XSRF-TOKEN` | uso manual na VM |
 | login (`UsuarioService`) | errar a senha de alguém de propósito travava a conta da pessoa em todos os computadores | bloqueio por usuário + computador; conta só com 30 erros de vários computadores | `ProtecaoAcessoTest` |
+| importação de XML (lotes) | notas canceladas por evento (arquivo `procEventoNFe` separado, como a SEFAZ entrega) contavam como venda e eram auditadas (confirmado num movimento real) | eventos de cancelamento homologados (110111/110112, cStat 135/136/155) marcam a nota como cancelada | `ImportacaoTest`, `lote.py` |
+| importação de XML (lotes) | a mesma NF-e enviada duas vezes (solta e dentro do ZIP) contava em dobro | notas com a mesma chave contam uma vez, com aviso | `ImportacaoTest`, `lote.py` |
+| fila de lotes (memória) | dois SPEDs grandes ao mesmo tempo esgotavam a memória: o hub caía (OutOfMemoryError) e todos perdiam sessão e lotes | um lote grande por vez (os pequenos continuam passando); SPED enviado lido em fluxo (pico de heap 1,45 GB → 0,91 GB com 251 MB) | `MemoriaTest`, `estresse.py` fase 3 |
+| catálogo (memória) | tabela de classificações guardada por data, sem limite (~0,5 MB por data, até a Receita publicar base nova) | caches com tamanho máximo (`CacheLimitado`): 365 datas = +10 MB | `MemoriaTest`, `estresse.py` fase 1 |
+| leitor de SPED | valor com ponto decimal ("100.50", fora do leiaute) lido cem vezes maior, sem aviso; arquivo cortado (sem 9999) aceito sem aviso | valor desconsiderado com aviso; aviso de arquivo incompleto | `ImportacaoTest` |
+| ZIP | ZIP corrompido no meio: o que vinha depois sumia sem aviso | aviso de ZIP incompleto, com quantos arquivos foram lidos | `ImportacaoTest` |
+| Validar XML no leiaute | modo "grupo" exigia um envelope não documentado (o exemplo da tela nunca era aceito); NFe recortado ou nota sem protocolo recusados com mensagem técnica | o hub monta o envelope exigido (`EnvelopeXml`) e explica o ajuste | `EnvelopeXmlTest` |
+| `hub.sh criar-admin` | criava o administrador mas terminava com erro (`cookies: unbound variable`, código 1) | trap desfeito ao sair da função | instalação na VPS |
+| `/error` e proxy | `/error` direto respondia 500 (status 999); erros da calculadora citavam classes Java | erro próprio sem detalhes; mensagem sem nomes de classe | `seg_vivo.sh` |
+| CI (Trivy) | a varredura em modo `fs` não abria o jar (0 bibliotecas: "0 vulnerabilidades" falso) | modo `rootfs`, confere que leu as bibliotecas e barra HIGH/CRITICAL com correção | CI |
 | Comparador / Empresas / pergunta "Adicionar empresas?" | resposta lenta chegando depois de trocar de tela: erro de JavaScript ou janela por cima da tela nova | só atualiza/abre se a tela ainda estiver aberta | `testes/navegador/telas.py` |
 | proxy das calculadoras | erros repassavam campos internos (`instance`, `type`) | removidos nas respostas de erro | validação na VPS |
 | `hub.sh` / `SistemaController` | JSON de atualização vazio → "Falhou" | gravação atômica; vazio = null | suíte Funcional |
@@ -411,15 +422,25 @@ Destaques de uso:
   amostras, venda de ativo (551), 929 (nota também lançada no ECF) e notas canceladas/denegadas.
 - Agrupado por **empresa** (emitente do XML / contribuinte do SPED) e NCM (NBS nos serviços): em XMLs de compra o
   emitente é o fornecedor – use o filtro de empresa.
-- Nota presente no SPED e no XML (mesma chave) conta **uma vez**. Valor vendido = produtos − descontos.
+- Nota presente no SPED e no XML, ou enviada mais de uma vez (mesma chave), conta **uma vez**. Valor vendido =
+  produtos − descontos.
+- **Notas canceladas:** a SEFAZ entrega o cancelamento num XML separado (evento `procEventoNFe`, tipo 110111/110112);
+  a nota continua com cStat 100. Envie os eventos junto com as notas: as canceladas ficam fora das vendas e não são
+  auditadas (a tela avisa quantas). Sem o evento, o hub não tem como saber que a nota foi cancelada.
 
 ---
 
 ## 12. Testes automatizados (computador de desenvolvimento)
 
-**Testes unitários (JUnit):** `cd hub-fiscal` e `mvnw test`. Leitores de SPED e XML (inclusive XML malicioso), regras
-de CFOP, agrupamento dos itens, fila de lotes, guarda de resultados e interpretação da resposta da calculadora
-oficial. Não precisam das calculadoras no ar e rodam no GitHub Actions a cada push nas duas branches.
+**Testes unitários (JUnit, 50):** `cd hub-fiscal` e `mvnw test`. Leitores de SPED e XML (inclusive XML malicioso,
+notas canceladas e repetidas, arquivos incompletos), regras de CFOP, agrupamento dos itens, fila de lotes e memória,
+caches, envelope da validação de XML, proteções de acesso e o hub inteiro subindo (`ContextoTest`). Não precisam das
+calculadoras no ar e rodam no GitHub Actions a cada push nas duas branches. O build falha com qualquer aviso do
+compilador (`-Xlint:all -Werror`).
+
+**Baterias da auditoria (Linux):** `scripts/linux/testes/auditoria/` – lote de XML/SPED (válidos, corrompidos, zip
+bombs, notas reais), precisão contra a calculadora oficial, estresse e memória, e evidências de segurança, numa
+instalação de teste isolada. Instruções e resultados de referência no README da pasta.
 
 **No servidor Linux:** `bash /opt/hub-fiscal/scripts/linux/hub.sh testar` (classificação de cClassTrib contra a
 calculadora oficial que está no ar, numa cópia isolada do hub).

@@ -71,11 +71,17 @@ class ProtecaoAcessoTest {
         assertEquals(Categoria.CALCULOS, LimiteUsoFilter.categoria("POST", "/proxy/rg/calculadora/regime-geral"));
         assertNull(LimiteUsoFilter.categoria("GET", "/hub/lote/classificacao/abc"), "reabrir o resultado não é limitado");
         assertNull(LimiteUsoFilter.categoria("GET", "/hub/empresas"));
+        assertEquals(Categoria.CALCULOS, LimiteUsoFilter.categoria("POST", "/hub/xml/validar"));
+        assertEquals(Categoria.CONSULTAS, LimiteUsoFilter.categoria("GET", "/hub/empresas/consulta-cnpj/11222333000181"),
+                "consulta de CNPJ chama serviço externo");
+        assertEquals(Categoria.CONSULTAS, LimiteUsoFilter.categoria("POST", "/hub/empresas/encontradas/abc"),
+                "confirmar empresas encontradas consulta cada CNPJ");
+        assertNull(LimiteUsoFilter.categoria("GET", "/hub/empresas/consulta-cnpj"), "só a disponibilidade do serviço");
     }
 
     @Test
     void limitePorUsuarioEJanela() throws Exception {
-        HubProperties p = props(Files.createTempDirectory("hub-limite"), new HubProperties.Limites(3, 0, 0));
+        HubProperties p = props(Files.createTempDirectory("hub-limite"), new HubProperties.Limites(3, 0, 0, 0));
         LimiteUsoFilter f = new LimiteUsoFilter(p, new AlertaService(p));
         Instant t = Instant.parse("2026-11-30T10:00:00Z");
         for (int i = 0; i < 3; i++) {

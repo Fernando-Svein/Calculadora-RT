@@ -42,10 +42,6 @@ public class AlertaService {
         this.url = u == null || u.isBlank() || "desativada".equalsIgnoreCase(u.trim()) ? null : u.trim();
     }
 
-    public boolean envioConfigurado() {
-        return url != null;
-    }
-
     /** Registra o aviso e, se houver destino configurado e o assunto não foi avisado há pouco, envia. */
     public void avisar(String assunto, String mensagem) {
         log.warn("[ALERTA] {}: {}", assunto, mensagem);

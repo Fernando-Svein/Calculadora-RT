@@ -53,12 +53,13 @@ hub:
   resultados-por-usuario: 5
   # Processamentos em lote ao mesmo tempo (cada um lê os arquivos inteiros na memória); os demais esperam na fila
   lotes-simultaneos: 2
-  # Limites por usuário (proteção contra abuso ou sessão roubada): lotes e planilhas/PDFs a cada 10 minutos,
-  # cálculos nas calculadoras por minuto. Ao passar: HTTP 429 e um aviso de segurança.
+  # Limites por usuário (proteção contra abuso ou sessão roubada): lotes, planilhas/PDFs e consultas de CNPJ a cada
+  # 10 minutos, cálculos nas calculadoras por minuto. Ao passar: HTTP 429 e um aviso de segurança.
   limites:
     lotes: 60
     arquivos: 300
     calculos: 1200
+    consultas: 60
   # Duração máxima da sessão, mesmo com uso contínuo (por inatividade ela expira em 8 h, ver server.servlet.session)
   sessao-maxima-horas: 12
   # Avisos de segurança (computador/conta bloqueados, limite de uso, erro interno). Sempre vão para o log com

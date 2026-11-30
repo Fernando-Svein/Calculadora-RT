@@ -50,7 +50,8 @@ Guia curto para manter o padrão do código. Vale para a `main` e para a branch 
 - Serviço externo (ex.: consulta de CNPJ): chamado só pelo servidor, com URL configurável no `application.yml`, tempo limite,
   mensagens claras para falha/limite/inexistente e nunca bloqueando o preenchimento manual. Nos testes, use um mock local
   (ver `testes/mock-cnpj.ps1`): a suíte nunca acessa a internet.
-- Operação nova que gera arquivo ou processa lote: incluir no `LimiteUsoFilter.categoria` (limite por usuário).
+- Operação nova que gera arquivo ou processa lote: incluir no `LimiteUsoFilter.categoria` (limite por usuário); que
+  chama serviço externo ou a calculadora: idem.
 - Evento de segurança relevante (bloqueio, abuso, falha inesperada): `AlertaService.avisar` (log `[ALERTA]` + aviso
   no endereço configurado em `hub.alertas-url`). Nunca coloque senha, token ou conteúdo de arquivo na mensagem.
 - Resposta de erro não expõe detalhe interno (classe, caminho, `instance` da calculadora): detalhe no log, código na tela.
@@ -64,6 +65,15 @@ Guia curto para manter o padrão do código. Vale para a `main` e para a branch 
   Nada de `substring`/`parseInt` direto em dado vindo de arquivo; valide antes (ex.: `Ufs.doMunicipio`, `LocalDate.parse` em `try`).
 - Arquivos grandes (SPED de centenas de MB): percorra o texto sem montar listas com todas as linhas e evite objetos por linha
   que não serão usados (ver `SpedParser` e `ItemFiscal.semGrupos()`). Meça com um heap limitado (`-Xmx1200m`) antes de mudar.
+- Leitura de arquivo dentro de um lote: avise a fila antes de carregar os dados (`Andamento.consumir(bytes)`), para um
+  lote grande esperar outro terminar em vez de esgotar a memória. Processamento novo com arquivos passa por
+  `FilaLotes.executar`.
+- Cache em memória: `CacheLimitado` (com tamanho máximo), nunca um mapa que só cresce. Chave com valor vindo do usuário
+  (código digitado, data escolhida) multiplica as entradas.
+- Componente do Spring com mais de um construtor: marque o usado pelo Spring com `@Autowired` (o `ContextoTest` sobe o
+  hub inteiro e acusa o erro).
+- Arquivos do mesmo documento podem vir mais de uma vez e o cancelamento de NF-e vem em XML separado (evento): o que
+  soma valores considera a chave da nota e a situação (`DocumentoFiscal.situacao`).
 
 ## Antes de enviar uma mudança
 

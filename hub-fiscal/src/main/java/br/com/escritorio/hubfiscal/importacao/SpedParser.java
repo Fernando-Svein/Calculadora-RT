@@ -1,6 +1,20 @@
 package br.com.escritorio.hubfiscal.importacao;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.Charset;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CoderResult;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,10 +46,17 @@ public final class SpedParser {
      * @param municipio         código IBGE do município do contribuinte (registro 0000)
      * @param incidenciaPisCofins EFD Contribuições, registro 0110 (COD_INC_TRIB): 1 = não cumulativo, 2 = cumulativo,
      *                          3 = ambos; null quando o arquivo não informa
+     * @param avisos            problemas do arquivo que o usuário precisa saber (incompleto, valores fora do leiaute)
      */
     public record ResultadoSped(String tipo, String nome, String cnpj, String dataInicial, String dataFinal,
             List<ItemFiscal> cadastro, List<ItemFiscal> movimentos, String uf, Integer municipio,
-            String incidenciaPisCofins) {
+            String incidenciaPisCofins, List<String> avisos) {
+    }
+
+    /** Origem do arquivo, que pode ser aberta mais de uma vez (arquivo enviado, em disco, ou bytes já em memória). */
+    @FunctionalInterface
+    public interface Fonte {
+        InputStream abrir() throws IOException;
     }
 
     private SpedParser() {
@@ -51,86 +72,90 @@ public final class SpedParser {
     }
 
     /**
-     * UTF-8 quando válido; senão ISO-8859-1, a codificação padrão do SPED. Sem o marcador de ordem (BOM) do início.
-     * <p>
-     * Desempenho: a validação percorre os bytes sem alocar nada e o texto é decodificado uma vez só. O decodificador
-     * do JDK usado antes criava um buffer de caracteres do tamanho do arquivo e depois o copiava (SPED de 250 MB:
-     * ~1 GB só nessa etapa).
+     * UTF-8 quando o arquivo inteiro é UTF-8 válido; senão ISO-8859-1, a codificação padrão do SPED. A conferência
+     * percorre o arquivo em blocos de 64 KB, sem guardá-lo na memória (o decodificador estrito do JDK recusa
+     * sequências sobrelongas e surrogates).
      */
-    static String decodificar(byte[] conteudo) {
-        int ini = temBom(conteudo) ? 3 : 0;
-        return new String(conteudo, ini, conteudo.length - ini,
-                utf8Valido(conteudo, ini) ? StandardCharsets.UTF_8 : StandardCharsets.ISO_8859_1);
-    }
-
-    private static boolean temBom(byte[] b) {
-        return b.length >= 3 && (b[0] & 0xFF) == 0xEF && (b[1] & 0xFF) == 0xBB && (b[2] & 0xFF) == 0xBF;
-    }
-
-    /** Sequência UTF-8 bem formada (mesmas regras do decodificador estrito do JDK: sem sobrelongos nem surrogates). */
-    static boolean utf8Valido(byte[] b, int inicio) {
-        int n = b.length;
-        int i = inicio;
-        while (i < n) {
-            int x = b[i] & 0xFF;
-            if (x < 0x80) {
-                i++;
-                continue;
-            }
-            int k;
-            int min2 = 0x80;
-            int max2 = 0xBF;
-            if (x >= 0xC2 && x <= 0xDF) {
-                k = 1;
-            } else if (x >= 0xE0 && x <= 0xEF) {
-                k = 2;
-                if (x == 0xE0) {
-                    min2 = 0xA0; // sobrelongo
-                } else if (x == 0xED) {
-                    max2 = 0x9F; // surrogates
+    static Charset codificacao(Fonte fonte) throws IOException {
+        CharsetDecoder d = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        ByteBuffer bb = ByteBuffer.allocate(1 << 16);
+        CharBuffer cb = CharBuffer.allocate(1 << 16);
+        try (InputStream in = semBom(fonte.abrir())) {
+            int n;
+            while ((n = in.read(bb.array(), bb.position(), bb.remaining())) >= 0) {
+                bb.position(bb.position() + n);
+                bb.flip();
+                if (decodificarBloco(d, bb, cb, false)) {
+                    return StandardCharsets.ISO_8859_1;
                 }
-            } else if (x >= 0xF0 && x <= 0xF4) {
-                k = 3;
-                if (x == 0xF0) {
-                    min2 = 0x90;
-                } else if (x == 0xF4) {
-                    max2 = 0x8F;
-                }
-            } else {
-                return false;
+                bb.compact();
             }
-            if (i + k >= n) {
-                return false;
+            bb.flip();
+            if (decodificarBloco(d, bb, cb, true) || d.flush(cb).isError()) {
+                return StandardCharsets.ISO_8859_1;
             }
-            int b2 = b[i + 1] & 0xFF;
-            if (b2 < min2 || b2 > max2) {
-                return false;
-            }
-            for (int j = 2; j <= k; j++) {
-                if ((b[i + j] & 0xC0) != 0x80) {
-                    return false;
-                }
-            }
-            i += k + 1;
+        } catch (CharacterCodingException e) {
+            return StandardCharsets.ISO_8859_1;
         }
-        return true;
+        return StandardCharsets.UTF_8;
+    }
+
+    /** Decodifica o que há no bloco; true se encontrou uma sequência inválida. */
+    private static boolean decodificarBloco(CharsetDecoder d, ByteBuffer bb, CharBuffer cb, boolean fim) {
+        while (true) {
+            cb.clear();
+            CoderResult r = d.decode(bb, cb, fim);
+            if (r.isError()) {
+                return true;
+            }
+            if (r.isUnderflow()) {
+                return fim && bb.hasRemaining();
+            }
+        }
+    }
+
+    /** Pula o marcador de ordem de bytes (BOM) do UTF-8, se houver. */
+    private static InputStream semBom(InputStream in) throws IOException {
+        BufferedInputStream b = new BufferedInputStream(in, 1 << 16);
+        b.mark(3);
+        byte[] c = b.readNBytes(3);
+        if (!(c.length == 3 && (c[0] & 0xFF) == 0xEF && (c[1] & 0xFF) == 0xBB && (c[2] & 0xFF) == 0xBF)) {
+            b.reset();
+        }
+        return b;
     }
 
     /** Registros lidos; os demais (C190, E110, ...) são pulados sem criar texto nem dividir campos. */
     private static final String[] REGISTROS_USADOS = { "|0000|", "|0110|", "|0200|", "|C100|", "|C170|", "|A100|", "|A170|",
             "|C400|", "|C405|", "|C425|" };
 
-    private static boolean usado(String texto, int inicio) {
+    private static boolean usado(String linha) {
         for (String r : REGISTROS_USADOS) {
-            if (texto.startsWith(r, inicio)) {
+            if (linha.startsWith(r)) {
                 return true;
             }
         }
         return false;
     }
 
-    /** Lê o arquivo: contribuinte, período, cadastro de itens (0200) e movimentos completados pelo cadastro. */
+    /** Lê o arquivo já em memória (arquivo dentro de um ZIP, testes). */
     public static ResultadoSped ler(byte[] conteudo) {
+        try {
+            return ler(() -> new ByteArrayInputStream(conteudo));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e); // não acontece com bytes em memória
+        }
+    }
+
+    /**
+     * Lê o arquivo: contribuinte, período, cadastro de itens (0200) e movimentos completados pelo cadastro.
+     * <p>
+     * Memória: o arquivo é lido em fluxo, linha a linha, sem guardar o conteúdo inteiro nem o texto decodificado
+     * (antes, um SPED de 250 MB ocupava 2 × 250 MB só nessas cópias); textos que se repetem em milhões de linhas
+     * (código do item, unidade, CFOP) são guardados uma vez só.
+     */
+    public static ResultadoSped ler(Fonte fonte) throws IOException {
         String tipo = "EFD";
         String nome = null;
         String cnpj = null;
@@ -147,110 +172,109 @@ public final class SpedParser {
         String operacaoDocumento = null; // IND_OPER do documento corrente: 0 = entrada, 1 = saída
         String chaveDocumento = null; // chave da NF-e do C100 corrente (evita contar a nota duas vezes com o XML)
 
-        // percorre as linhas sem montar um array com todas elas (SPED grande: milhões de linhas)
-        String texto = decodificar(conteudo);
-        int tamanho = texto.length();
-        int proxima = 0;
-        while (proxima < tamanho) {
-            int inicio = proxima;
-            int fim = texto.indexOf('\n', inicio);
-            if (fim < 0) {
-                fim = tamanho;
-            }
-            proxima = fim + 1;
-            if (fim > inicio && texto.charAt(fim - 1) == '\r') {
-                fim--;
-            }
-            if (fim - inicio < 6 || !usado(texto, inicio)) {
-                continue;
-            }
-            String[] f = texto.substring(inicio, fim).split("\\|", -1);
-            if (f.length < 3) {
-                continue;
-            }
-            switch (f[1]) {
-                case "0000" -> {
-                    if (f.length > 9 && f[4].matches("\\d{8}") && f[7].matches("\\d{14}")) {
-                        tipo = "EFD ICMS/IPI";
-                        dtIni = dataSped(f[4]);
-                        dtFin = dataSped(f[5]);
-                        nome = f[6];
-                        cnpj = f[7];
-                        uf = campo(f, 9);
-                        municipio = Valores.inteiro(campo(f, 11));
-                    } else if (f.length > 10) {
-                        tipo = "EFD Contribuições";
-                        dtIni = dataSped(f[6]);
-                        dtFin = dataSped(f[7]);
-                        nome = f[8];
-                        cnpj = f[9];
-                        uf = campo(f, 10);
-                        municipio = Valores.inteiro(campo(f, 11));
+        Map<String, String> textos = new HashMap<>(); // uma instância por texto repetido (código, unidade, CFOP)
+        int[] foraDoLeiaute = { 0 }; // valores com ponto decimal (o leiaute usa vírgula)
+        boolean encerrado = false; // registro 9999 (último do arquivo) encontrado
+
+        try (BufferedReader leitor = new BufferedReader(new InputStreamReader(semBom(fonte.abrir()), codificacao(fonte)),
+                1 << 16)) {
+            String linha;
+            while ((linha = leitor.readLine()) != null) {
+                if (linha.startsWith("|9999|")) {
+                    encerrado = true;
+                    continue;
+                }
+                if (linha.length() < 6 || !usado(linha)) {
+                    continue;
+                }
+                String[] f = linha.split("\\|", -1);
+                if (f.length < 3) {
+                    continue;
+                }
+                switch (f[1]) {
+                    case "0000" -> {
+                        if (f.length > 9 && f[4].matches("\\d{8}") && f[7].matches("\\d{14}")) {
+                            tipo = "EFD ICMS/IPI";
+                            dtIni = dataSped(f[4]);
+                            dtFin = dataSped(f[5]);
+                            nome = f[6];
+                            cnpj = f[7];
+                            uf = campo(f, 9);
+                            municipio = Valores.inteiro(campo(f, 11));
+                        } else if (f.length > 10) {
+                            tipo = "EFD Contribuições";
+                            dtIni = dataSped(f[6]);
+                            dtFin = dataSped(f[7]);
+                            nome = f[8];
+                            cnpj = f[9];
+                            uf = campo(f, 10);
+                            municipio = Valores.inteiro(campo(f, 11));
+                        }
                     }
-                }
-                case "0110" -> incidencia = campo(f, 2);
-                case "0200" -> {
-                    ItemFiscal it = novoItem("0200", cnpj, nome, null);
-                    it.codigo = campo(f, 2);
-                    it.descricao = campo(f, 3);
-                    it.unidade = campo(f, 6);
-                    it.tipoItemSped = campo(f, 7);
-                    it.ncm = somenteDigitos(campo(f, 8));
-                    if (it.codigo != null) {
-                        cadastro.put(it.codigo, it);
-                        ordemCadastro.add(it);
+                    case "0110" -> incidencia = campo(f, 2);
+                    case "0200" -> {
+                        ItemFiscal it = novoItem("0200", cnpj, nome, null);
+                        it.codigo = unico(textos, campo(f, 2));
+                        it.descricao = campo(f, 3);
+                        it.unidade = unico(textos, campo(f, 6));
+                        it.tipoItemSped = campo(f, 7);
+                        it.ncm = somenteDigitos(campo(f, 8));
+                        if (it.codigo != null) {
+                            cadastro.put(it.codigo, it);
+                            ordemCadastro.add(it);
+                        }
                     }
-                }
-                case "C100" -> {
-                    // |C100|IND_OPER|IND_EMIT|COD_PART|COD_MOD|COD_SIT|SER|NUM_DOC|CHV_NFE|...
-                    modeloDocumento = Valores.inteiro(campo(f, 5));
-                    operacaoDocumento = campo(f, 2);
-                    chaveDocumento = campo(f, 9);
-                }
-                case "A100" -> {
-                    // |A100|IND_OPER|...: 0 = serviço contratado (entrada), 1 = serviço prestado (saída)
-                    modeloDocumento = null;
-                    operacaoDocumento = campo(f, 2);
-                    chaveDocumento = null;
-                }
-                case "C400", "C405" -> {
-                    modeloDocumento = null;
-                    operacaoDocumento = "1"; // cupom fiscal (ECF): venda
-                    chaveDocumento = null;
-                }
-                case "C170" -> {
-                    ItemFiscal it = novoItem("C170", cnpj, nome, modeloDocumento);
-                    it.numeroItem = Valores.inteiro(campo(f, 2));
-                    it.codigo = campo(f, 3);
-                    it.quantidade = decimalSped(campo(f, 5));
-                    it.unidade = campo(f, 6);
-                    it.valor = decimalSped(campo(f, 7));
-                    it.desconto = decimalSped(campo(f, 8));
-                    it.cfop = campo(f, 11);
-                    it.saida = "1".equals(operacaoDocumento);
-                    it.chave = chaveDocumento;
-                    movimentos.add(it);
-                }
-                case "A170" -> {
-                    ItemFiscal it = novoItem("A170", cnpj, nome, modeloDocumento);
-                    it.numeroItem = Valores.inteiro(campo(f, 2));
-                    it.codigo = campo(f, 3);
-                    it.valor = decimalSped(campo(f, 5));
-                    it.desconto = decimalSped(campo(f, 6));
-                    it.saida = "1".equals(operacaoDocumento);
-                    movimentos.add(it);
-                }
-                case "C425" -> {
-                    ItemFiscal it = novoItem("C425", cnpj, nome, null);
-                    it.codigo = campo(f, 2);
-                    it.quantidade = decimalSped(campo(f, 3));
-                    it.unidade = campo(f, 4);
-                    it.valor = decimalSped(campo(f, 5));
-                    it.saida = true;
-                    movimentos.add(it);
-                }
-                default -> {
-                    // demais registros não são usados
+                    case "C100" -> {
+                        // |C100|IND_OPER|IND_EMIT|COD_PART|COD_MOD|COD_SIT|SER|NUM_DOC|CHV_NFE|...
+                        modeloDocumento = Valores.inteiro(campo(f, 5));
+                        operacaoDocumento = campo(f, 2);
+                        chaveDocumento = campo(f, 9);
+                    }
+                    case "A100" -> {
+                        // |A100|IND_OPER|...: 0 = serviço contratado (entrada), 1 = serviço prestado (saída)
+                        modeloDocumento = null;
+                        operacaoDocumento = campo(f, 2);
+                        chaveDocumento = null;
+                    }
+                    case "C400", "C405" -> {
+                        modeloDocumento = null;
+                        operacaoDocumento = "1"; // cupom fiscal (ECF): venda
+                        chaveDocumento = null;
+                    }
+                    case "C170" -> {
+                        ItemFiscal it = novoItem("C170", cnpj, nome, modeloDocumento);
+                        it.numeroItem = Valores.inteiro(campo(f, 2));
+                        it.codigo = unico(textos, campo(f, 3));
+                        it.quantidade = decimalSped(campo(f, 5), foraDoLeiaute);
+                        it.unidade = unico(textos, campo(f, 6));
+                        it.valor = decimalSped(campo(f, 7), foraDoLeiaute);
+                        it.desconto = decimalSped(campo(f, 8), foraDoLeiaute);
+                        it.cfop = unico(textos, campo(f, 11));
+                        it.saida = "1".equals(operacaoDocumento);
+                        it.chave = chaveDocumento;
+                        movimentos.add(it);
+                    }
+                    case "A170" -> {
+                        ItemFiscal it = novoItem("A170", cnpj, nome, modeloDocumento);
+                        it.numeroItem = Valores.inteiro(campo(f, 2));
+                        it.codigo = unico(textos, campo(f, 3));
+                        it.valor = decimalSped(campo(f, 5), foraDoLeiaute);
+                        it.desconto = decimalSped(campo(f, 6), foraDoLeiaute);
+                        it.saida = "1".equals(operacaoDocumento);
+                        movimentos.add(it);
+                    }
+                    case "C425" -> {
+                        ItemFiscal it = novoItem("C425", cnpj, nome, null);
+                        it.codigo = unico(textos, campo(f, 2));
+                        it.quantidade = decimalSped(campo(f, 3), foraDoLeiaute);
+                        it.unidade = unico(textos, campo(f, 4));
+                        it.valor = decimalSped(campo(f, 5), foraDoLeiaute);
+                        it.saida = true;
+                        movimentos.add(it);
+                    }
+                    default -> {
+                        // demais registros não são usados
+                    }
                 }
             }
         }
@@ -270,8 +294,17 @@ public final class SpedParser {
         if (uf != null && !uf.matches("[A-Za-z]{2}")) {
             uf = null;
         }
+        List<String> avisos = new ArrayList<>();
+        if (!encerrado) {
+            avisos.add("arquivo incompleto: falta o registro 9999, que encerra o SPED. O arquivo pode ter sido cortado "
+                    + "na cópia ou no envio; confira se todos os movimentos foram lidos.");
+        }
+        if (foraDoLeiaute[0] > 0) {
+            avisos.add(foraDoLeiaute[0] + " valor(es) com ponto decimal foram desconsiderados: o leiaute do SPED usa "
+                    + "vírgula (ex.: 100,50). Corrija o arquivo no sistema que o gerou e envie de novo.");
+        }
         return new ResultadoSped(tipo, nome, cnpj, dtIni, dtFin, ordemCadastro, movimentos,
-                uf == null ? null : uf.toUpperCase(), municipio, incidencia);
+                uf == null ? null : uf.toUpperCase(), municipio, incidencia, avisos);
     }
 
     private static ItemFiscal novoItem(String registro, String cnpj, String nome, Integer modelo) {
@@ -300,16 +333,30 @@ public final class SpedParser {
         return d.isEmpty() ? null : d;
     }
 
-    /** Valor no formato do SPED (vírgula decimal, ponto de milhar opcional): "1.234,56". */
-    private static BigDecimal decimalSped(String s) {
+    /**
+     * Valor no formato do SPED (vírgula decimal, ponto de milhar opcional): "1.234,56". Ponto sem vírgula ("100.50")
+     * está fora do leiaute e é ambíguo (decimal ou milhar?): o valor é desconsiderado e contado em
+     * {@code foraDoLeiaute} para avisar o usuário. Antes era lido como 10050, cem vezes maior, sem aviso.
+     */
+    static BigDecimal decimalSped(String s, int[] foraDoLeiaute) {
         if (s == null) {
             return null;
         }
+        String v = s.trim();
+        if (v.indexOf('.') >= 0 && v.indexOf(',') < 0) {
+            foraDoLeiaute[0]++;
+            return null;
+        }
         try {
-            return new BigDecimal(s.trim().replace(".", "").replace(',', '.'));
+            return new BigDecimal(v.replace(".", "").replace(',', '.'));
         } catch (NumberFormatException e) {
             return null;
         }
+    }
+
+    /** Mesma instância para textos iguais (milhões de linhas repetem o mesmo código, unidade e CFOP). */
+    private static String unico(Map<String, String> textos, String s) {
+        return s == null ? null : textos.computeIfAbsent(s, k -> k);
     }
 
     /** ddMMaaaa → aaaa-MM-dd */

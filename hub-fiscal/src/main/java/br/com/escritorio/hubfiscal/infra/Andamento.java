@@ -14,6 +14,33 @@ public final class Andamento {
     private volatile int total;
     private final AtomicInteger feitos = new AtomicInteger();
 
+    /** Fila que controla a memória deste lote (null fora da fila: testes e usos diretos). */
+    private final FilaLotes fila;
+    /** Bytes de arquivos lidos até agora por este lote. */
+    private long lidos;
+    /** Este lote passou do limite e segura a vaga de "lote grande" (liberada pela fila no fim). */
+    boolean grande;
+
+    public Andamento() {
+        this(null);
+    }
+
+    Andamento(FilaLotes fila) {
+        this.fila = fila;
+    }
+
+    /**
+     * Avisa que o lote vai ler mais {@code bytes} de arquivo (chamado ANTES de carregar os dados na memória). Ao
+     * passar do limite de lote grande, espera, se for o caso, outro lote grande terminar: dois arquivos grandes ao
+     * mesmo tempo esgotavam a memória do hub e o derrubavam para todos.
+     */
+    public void consumir(long bytes) {
+        lidos += Math.max(bytes, 0);
+        if (fila != null && !grande && lidos > fila.limiteLoteGrande()) {
+            fila.ocuparVagaGrande(this);
+        }
+    }
+
     /** Começa uma etapa com {@code total} itens (0 quando não há contagem, ex.: leitura dos arquivos). */
     public void etapa(String descricao, int total) {
         this.feitos.set(0);

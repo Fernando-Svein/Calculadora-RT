@@ -150,13 +150,13 @@
         Se a empresa paga ICMS por guia fora da apuração – antecipação na entrada, por exemplo – digite no campo o valor pago no mês.
         O ICMS entra igual na carga atual e na do cenário: muda o total do estudo, não a diferença.</div>` : ''}
       <div class="tabela-wrap u-maxh-none"><table class="tab tab-proj"><thead><tr><th>Mês</th><th class="num">Vendas</th><th class="num">Devoluções</th>
-        <th class="num">Compras</th><th class="num">Compras do Simples</th><th class="num">PIS</th><th class="num">Cofins</th><th class="num">ICMS</th></tr></thead><tbody>
+        <th class="num">Compras</th><th class="num">Compras do Simples</th><th class="col-campo">PIS</th><th class="col-campo">Cofins</th><th class="col-campo">ICMS</th></tr></thead><tbody>
         ${d.meses.map((m) => `<tr data-mes="${esc(m.mes)}"><td>${esc(nomeMes(m.mes))}</td>
           <td class="num">${fmt.valor(m.vendas)}</td><td class="num">${fmt.valor(m.devolucoesVenda)}</td><td class="num">${fmt.valor(m.compras)}</td>
           <td class="num">${fmt.valor(m.comprasSimples)}</td>
-          <td class="num"><input class="inp-valor" data-ap="pis" value="${valorCampo(m.pis)}" aria-label="PIS de ${esc(nomeMes(m.mes))}"></td>
-          <td class="num"><input class="inp-valor" data-ap="cofins" value="${valorCampo(m.cofins)}" aria-label="Cofins de ${esc(nomeMes(m.mes))}"></td>
-          <td class="num"><input class="inp-valor" data-ap="icms" value="${valorCampo(m.icms)}" aria-label="ICMS de ${esc(nomeMes(m.mes))}"></td></tr>
+          <td class="col-campo"><input class="inp-valor" data-ap="pis" value="${valorCampo(m.pis)}" aria-label="PIS de ${esc(nomeMes(m.mes))}"></td>
+          <td class="col-campo"><input class="inp-valor" data-ap="cofins" value="${valorCampo(m.cofins)}" aria-label="Cofins de ${esc(nomeMes(m.mes))}"></td>
+          <td class="col-campo"><input class="inp-valor" data-ap="icms" value="${valorCampo(m.icms)}" aria-label="ICMS de ${esc(nomeMes(m.mes))}"></td></tr>
           ${detalheIcms(m)}`).join('')}
       </tbody></table></div>
 

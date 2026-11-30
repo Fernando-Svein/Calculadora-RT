@@ -840,10 +840,15 @@ input[data-sugerido] { border-color: var(--ambar) !important; background: var(--
 
 /* ---------------------------------------------------------------- projeção e estudo comparativo (Simulador Regime Regular) */
 .tab-proj td { vertical-align: middle; }
-.tab-proj tr.linha-nota td { padding-top: 0; border-top: 0; text-align: left; white-space: normal; }
-.tab-proj tr:has(+ tr.linha-nota) td { border-bottom: 0; padding-bottom: 4px; }
-.tab-proj th { white-space: normal; }
-.tab-proj input.inp-valor { height: 30px; width: 112px; text-align: right; font-variant-numeric: tabular-nums; }
+table.tab.tab-proj tr.linha-nota td { padding-top: 0; border-top: 0; text-align: left; white-space: normal; }
+table.tab.tab-proj tr:has(+ tr.linha-nota) td { border-bottom: 0; padding-bottom: 4px; }
+/* largura da área (não max-content): a nota longa embaixo do mês quebra linha em vez de alargar a tabela */
+table.tab.tab-proj { width: 100%; }
+table.tab.tab-proj th { white-space: normal; padding: 10px 8px; }
+table.tab.tab-proj td { padding: 10px 8px; min-width: 0; }
+.tab-proj th.col-campo, .tab-proj td.col-campo { text-align: center; }
+.tab-proj td.col-campo input.inp-valor { width: 100%; min-width: 80px; max-width: 120px; }
+.tab-proj input.inp-valor { height: 30px; width: 108px; text-align: right; font-variant-numeric: tabular-nums; }
 .tab-proj input.inp-cct { height: 30px; width: 86px; font-family: var(--mono); }
 .sel-peq { height: 30px; width: auto; font-size: 12.5px; padding: 0 30px 0 8px; background-position: right 8px center; }
 .proj-nota { font-size: 11.5px; color: var(--texto-3); line-height: 1.35; margin-top: 2px; white-space: normal; }

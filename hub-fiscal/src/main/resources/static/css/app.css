@@ -488,10 +488,12 @@ table.tab tr.detalhe td { background: var(--superficie-2) !important; padding: 1
 .erro-caixa pre.json { margin-top: 8px; }
 
 /* ---------------------------------------------------------------- resultados */
-.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 12px; margin: 6px 0 18px; }
-.kpi { background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--r); padding: 14px 16px; box-shadow: var(--sombra-1); }
+/* auto-fit: os quadros ocupam a largura toda (auto-fill deixava colunas vazias e quadros estreitos demais para valores grandes) */
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin: 6px 0 18px; }
+/* container: o valor encolhe conforme a largura do próprio quadro (R$ 1.089.776,77 cabe sem quebrar nem vazar) */
+.kpi { background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--r); padding: 14px 16px; box-shadow: var(--sombra-1); container-type: inline-size; min-width: 0; }
 .kpi small { display: block; font-size: 12.5px; font-weight: 400; color: var(--texto-3); margin-bottom: 2px; }
-.kpi strong { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; font-family: var(--fonte-titulo); letter-spacing: -.01em; }
+.kpi strong { display: block; font-size: min(22px, 10.5cqi); overflow-wrap: anywhere; font-weight: 600; font-variant-numeric: tabular-nums; font-family: var(--fonte-titulo); letter-spacing: -.01em; }
 .kpi.destaque { background: var(--primaria); color: #fff; border-color: var(--primaria); }
 .kpi.destaque small { color: #cfe0fa; }
 .candidatas { display: grid; gap: 12px; }
@@ -697,7 +699,7 @@ body.pagina-login {
 /* quadro da alíquota do cenário na tela de alíquotas: mesmo âmbar do seletor */
 .kpi-cenario { background: var(--ambar-suave); border: 2px solid var(--ambar); }
 .kpi-cenario small { color: var(--ambar); font-weight: 600; }
-.kpi-cenario strong { color: var(--ambar); font-size: 26px; }
+.kpi-cenario strong { color: var(--ambar); font-size: min(26px, 10.5cqi); }
 .kpi-cenario span { display: block; font-size: 11.5px; color: var(--texto-3); margin-top: 2px; }
 
 /* ---------------------------------------------------------------- botão de tema (claro/escuro) */

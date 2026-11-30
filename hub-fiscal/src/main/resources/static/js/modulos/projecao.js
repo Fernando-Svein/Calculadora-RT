@@ -224,6 +224,20 @@
           : '<p class="sutil u-m-6-0">Data de 2026: a calculadora aplica as alíquotas de teste da base oficial. Valores informativos (não aumentam a carga em 2026).</p>'}
       </div>`).join('') || Hub.problema(rc, 'Cenários indisponíveis');
 
+    // o botão diz o que será calculado: o cenário marcado, ou quantos (desabilitado sem nenhum)
+    const btnCalc = alvo.querySelector('[data-calc]');
+    const nomeCurto = (c) => (c.id === 'TCU' ? 'o cenário TCU' : c.ano < 2027 ? 'a alíquota de teste' : `o cenário ${c.rotulo}`);
+    const rotularBotao = () => {
+      const marcados = [...caixaCen.querySelectorAll('[data-cen]')].filter((b) => b.querySelector('[data-cen-usar]').checked)
+        .map((b) => cenarios[Number(b.dataset.cen)]);
+      btnCalc.disabled = !marcados.length;
+      btnCalc.textContent = !marcados.length ? 'Marque um cenário para calcular'
+        : marcados.length === 1 ? `Calcular ${nomeCurto(marcados[0])} na calculadora oficial`
+          : `Calcular os ${marcados.length} cenários na calculadora oficial`;
+    };
+    caixaCen.querySelectorAll('[data-cen-usar]').forEach((c) => c.addEventListener('change', rotularBotao));
+    if (cenarios.length) rotularBotao();
+
     alvo.querySelector('[data-calc]').onclick = async (e) => {
       const btn = e.currentTarget;
       const p = parametros(alvo, d, cenarios, loc);

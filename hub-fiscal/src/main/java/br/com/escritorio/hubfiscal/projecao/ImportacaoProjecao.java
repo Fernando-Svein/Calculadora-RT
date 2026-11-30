@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import br.com.escritorio.hubfiscal.config.ErroHandler.ErroNegocio;
+import br.com.escritorio.hubfiscal.empresa.EmpresaService;
 import br.com.escritorio.hubfiscal.importacao.BalancetePdfParser;
 import br.com.escritorio.hubfiscal.importacao.ContabilParser;
 import br.com.escritorio.hubfiscal.importacao.DocumentoFiscal;
@@ -305,12 +306,25 @@ public class ImportacaoProjecao {
     private static String empresa(Leitura l) {
         Map<String, Integer> raizes = new LinkedHashMap<>();
         Map<String, String> completo = new HashMap<>();
+        Map<String, String> nomes = new HashMap<>();
         for (Pendente p : l.pendentes) {
-            String cnpj = cnpjDoCabecalho(p);
-            if (cnpj != null) {
+            String[] cab = cabecalho(p);
+            if (cab != null) {
+                String cnpj = cab[0];
                 raizes.merge(raiz(cnpj), 1000, Integer::sum);
                 completo.putIfAbsent(raiz(cnpj), cnpj);
+                if (cab[1] != null) {
+                    nomes.putIfAbsent(raiz(cnpj), cab[1]);
+                }
             }
+        }
+        if (raizes.size() > 1) {
+            // escriturações de empresas diferentes (raiz do CNPJ): somar misturaria o movimento delas na mesma projeção
+            StringBuilder sb = new StringBuilder("Os arquivos são de " + raizes.size()
+                    + " empresas diferentes, e a projeção é de uma empresa por vez (matriz e filiais juntas). Envie só os arquivos de uma delas: ");
+            raizes.forEach((r, n) -> sb.append(EmpresaService.formatarCnpj(completo.get(r)))
+                    .append(nomes.containsKey(r) ? " " + nomes.get(r) : "").append(" (").append(n / 1000).append(" arquivo(s)); "));
+            throw new ErroNegocio(sb.substring(0, sb.length() - 2) + ".");
         }
         if (raizes.isEmpty()) {
             for (DocumentoFiscal d : l.documentos) {
@@ -325,8 +339,8 @@ public class ImportacaoProjecao {
         return raizes.entrySet().stream().max(Map.Entry.comparingByValue()).map(e -> completo.get(e.getKey())).orElse(null);
     }
 
-    /** CNPJ do registro 0000 (primeira linha) de SPED, ECD ou ECF. */
-    private static String cnpjDoCabecalho(Pendente p) {
+    /** CNPJ e nome do registro 0000 (primeira linha) de SPED, ECD ou ECF; null se não houver CNPJ. */
+    private static String[] cabecalho(Pendente p) {
         if (p.fonte() == null) {
             return null;
         }
@@ -337,12 +351,20 @@ public class ImportacaoProjecao {
             if (f.length < 8) {
                 return null;
             }
+            // ECD: |0000|LECD|DT_INI|DT_FIN|NOME|CNPJ|  ECF: |0000|LECF|COD_VER|CNPJ|NOME|
+            // EFD ICMS/IPI: |0000|VER|FIN|DT_INI|DT_FIN|NOME|CNPJ|  EFD Contribuições: |...|DT_INI|DT_FIN|NOME|CNPJ| (8 e 9)
+            boolean icms = f[7].matches("\\d{14}");
             String c = switch (p.formato()) {
                 case "ECD" -> f[6];
                 case "ECF" -> f[4];
-                default -> f[7].matches("\\d{14}") ? f[7] : f.length > 9 ? f[9] : null;
+                default -> icms ? f[7] : f.length > 9 ? f[9] : null;
             };
-            return c != null && c.matches("[0-9A-Z]{14}") ? c : null;
+            String nome = switch (p.formato()) {
+                case "ECD" -> f[5];
+                case "ECF" -> f[5];
+                default -> icms ? f[6] : f[8];
+            };
+            return c != null && c.matches("[0-9A-Z]{14}") ? new String[] { c, nome == null || nome.isBlank() ? null : nome.trim() } : null;
         } catch (IOException e) {
             return null;
         }

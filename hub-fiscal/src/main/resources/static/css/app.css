@@ -536,8 +536,17 @@ pre.json { background: #0b1220; color: #cfe0ff; padding: 14px 16px; border-radiu
 }
 .upload:hover, .upload.arrastando { background: var(--primaria-suave); border-color: var(--primaria); }
 .upload strong { display: block; font-size: 15px; color: var(--texto); }
-.lista-arquivos { margin: 12px 0 0; padding: 0; list-style: none; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 8px; }
-.lista-arquivos li { background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--r); padding: 5px 6px 5px 10px; display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+/* arquivos escolhidos: resumo + lista em linhas com altura limitada (dezenas de SPEDs não empurram a tela) */
+.arquivos-sel { margin-top: 12px; border: 1px solid var(--borda); border-radius: var(--r); background: var(--superficie); }
+.arquivos-cab { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--borda); font-size: 13px; }
+.arquivos-resumo { flex: 1 1 260px; min-width: 0; }
+input.arquivos-filtro { width: 220px; height: 30px; font-size: 12.5px; }
+.arquivos-limpar { font-size: 12.5px; }
+.lista-arquivos { margin: 0; padding: 4px 0; list-style: none; font-size: 12.5px; max-height: 232px; overflow-y: auto; }
+.lista-arquivos li { display: flex; align-items: center; gap: 10px; padding: 4px 8px 4px 12px; margin: 0; }
+.lista-arquivos li:hover { background: var(--superficie-2); }
+.lista-arquivos .arq-nome { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista-arquivos .arq-tam { color: var(--texto-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lista-arquivos .btn-link { color: var(--texto-3); font-size: 15px; line-height: 1; padding: 0 4px; }
 .lista-arquivos .btn-link:hover { color: var(--vermelho); text-decoration: none; }
 .progresso { height: 8px; background: #ededed; border-radius: 999px; overflow: hidden; margin: 14px 0 4px; }

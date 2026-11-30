@@ -31,6 +31,8 @@ public final class EndpointsReceita {
     public static final String RG_NCM = "/calculadora/dados-abertos/ncm";
     /** Cálculo de uma operação com o resultado de cada item (calculado ou com erros). */
     public static final String RG_CALCULO_OBSERVABILIDADE = "/calculadora/observabilidade/regime-geral";
+    /** Validação de XML contra os XSD das notas técnicas ({@code ?tipo=nfe&subtipo=grupo|nota}); corpo: o XML. */
+    public static final String RG_XML_VALIDAR = "/calculadora/xml/validate";
 
     // ---------------------------------------------------------------- Simples Nacional
     /** Versão da aplicação e da base oficial (usado na situação do sistema). */

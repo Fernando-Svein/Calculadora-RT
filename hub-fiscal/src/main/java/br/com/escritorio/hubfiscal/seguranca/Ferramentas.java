@@ -74,6 +74,7 @@ public final class Ferramentas {
             new Regra(null, "/hub/lote/classificacao", false, Set.of("lote-classificacao")),
             new Regra(null, "/hub/lote/auditoria", false, Set.of("lote-auditoria")),
             new Regra("POST", RG + "/xml/validate", false, Set.of("xml-validar", "calc-rg")),
+            new Regra("POST", "/hub/xml/validar", true, Set.of("xml-validar", "calc-rg")),
             new Regra(null, RG + "/xml/generate", false, Set.of("calc-rg")),
             new Regra(null, RG + "/regime-geral", true, Set.of("calc-rg")),
             new Regra(null, RG + "/observabilidade/regime-geral", true, Set.of("calc-rg", "comparador")),

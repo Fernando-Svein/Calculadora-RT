@@ -67,19 +67,31 @@ public class ProxyController {
         return ResponseEntity.status(status).headers(headers).body(status >= 400 ? semDetalhesInternos(resp.corpo()) : resp.corpo());
     }
 
+    /** Nome de classe Java na mensagem (ex.: {@code `java.math.BigDecimal`}): detalhe interno da calculadora. */
+    private static final java.util.regex.Pattern CLASSE_JAVA = java.util.regex.Pattern.compile("`?\\b(java|javax|jakarta|tools|com|org|br)\\.[\\w$.]+`?");
+
     /**
      * Erro da calculadora sem os campos que só revelam a estrutura interna ({@code instance}: caminho no servidor da
-     * calculadora; {@code type}: endereço http://127.0.0.1/errors/...). Título, mensagem e a lista de erros oficiais
-     * (códigos REG-xxx) continuam como a calculadora devolveu.
+     * calculadora; {@code type}: endereço http://127.0.0.1/errors/...) e sem nomes de classes Java na mensagem
+     * (erros de leitura do JSON). Título, mensagem e a lista de erros oficiais (códigos REG-xxx) continuam como a
+     * calculadora devolveu.
      */
     byte[] semDetalhesInternos(byte[] corpo) {
         try {
             Object j = client.mapper().readValue(corpo, Object.class);
-            if (j instanceof java.util.Map<?, ?> m && (m.containsKey("instance") || m.containsKey("type"))) {
-                java.util.Map<?, ?> copia = new java.util.LinkedHashMap<>(m);
-                copia.remove("instance");
-                copia.remove("type");
-                return client.mapper().writeValueAsBytes(copia);
+            if (j instanceof java.util.Map<?, ?> m) {
+                java.util.Map<Object, Object> copia = new java.util.LinkedHashMap<>(m);
+                boolean mudou = copia.remove("instance") != null | copia.remove("type") != null;
+                if (copia.get("detail") instanceof String d && (CLASSE_JAVA.matcher(d).find() || d.startsWith("JSON parse error: "))) {
+                    copia.put("detail", CLASSE_JAVA.matcher(d).find()
+                            ? "Os dados enviados estão em formato inválido: algum campo recebeu um valor do tipo errado "
+                                    + "(ex.: texto onde se espera número)."
+                            : "Os dados enviados estão em formato inválido: " + d.substring("JSON parse error: ".length()));
+                    mudou = true;
+                }
+                if (mudou) {
+                    return client.mapper().writeValueAsBytes(copia);
+                }
             }
         } catch (RuntimeException e) {
             // não é JSON: devolve como veio

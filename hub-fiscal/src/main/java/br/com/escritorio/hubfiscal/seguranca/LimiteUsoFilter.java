@@ -20,7 +20,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 /**
  * Limite de uso por usuário nas operações que custam processamento: lotes (classificação, auditoria, importação no
- * simulador), geração de planilhas e PDFs, e chamadas às calculadoras pelo proxy. Sem ele, um usuário (ou uma sessão
+ * simulador), geração de planilhas e PDFs, chamadas às calculadoras (proxy e validação de XML) e consultas de CNPJ
+ * em serviços externos (que bloqueiam o IP do servidor quando recebem consultas demais). Sem ele, um usuário (ou uma sessão
  * roubada) podia enfileirar lotes de 600 MB sem parar e travar o hub para todos. Ao passar do limite: HTTP 429 com
  * a hora de tentar de novo, e um aviso em {@link AlertaService}.
  */
@@ -29,7 +30,8 @@ class LimiteUsoFilter extends OncePerRequestFilter {
     enum Categoria {
         LOTES("processamentos em lote", Duration.ofMinutes(10)),
         ARQUIVOS("planilhas e relatórios", Duration.ofMinutes(10)),
-        CALCULOS("cálculos nas calculadoras", Duration.ofMinutes(1));
+        CALCULOS("cálculos nas calculadoras", Duration.ofMinutes(1)),
+        CONSULTAS("consultas de CNPJ", Duration.ofMinutes(10));
 
         final String descricao;
         final Duration janela;
@@ -63,8 +65,12 @@ class LimiteUsoFilter extends OncePerRequestFilter {
                 || ("POST".equals(metodo) && (c.equals("/hub/excel") || c.equals("/hub/relatorio/pdf")))) {
             return Categoria.ARQUIVOS;
         }
-        if (c.startsWith("/proxy/")) {
+        if (c.startsWith("/proxy/") || ("POST".equals(metodo) && c.equals("/hub/xml/validar"))) {
             return Categoria.CALCULOS;
+        }
+        if (("GET".equals(metodo) && c.startsWith("/hub/empresas/consulta-cnpj/"))
+                || ("POST".equals(metodo) && c.startsWith("/hub/empresas/encontradas/"))) {
+            return Categoria.CONSULTAS; // a confirmação das empresas encontradas consulta cada CNPJ
         }
         return null;
     }
@@ -74,6 +80,7 @@ class LimiteUsoFilter extends OncePerRequestFilter {
             case LOTES -> limites.lotes();
             case ARQUIVOS -> limites.arquivos();
             case CALCULOS -> limites.calculos();
+            case CONSULTAS -> limites.consultas();
         };
     }
 

@@ -25,11 +25,30 @@ jobs:
         working-directory: hub-fiscal
         run: sh ./mvnw --batch-mode --no-transfer-progress verify
       - name: Vulnerabilidades conhecidas nas bibliotecas (Trivy)
-        # varre as bibliotecas dentro do jar compilado; mostra HIGH/CRITICAL no log sem barrar o build
-        # (as correções chegam pelos pull requests do Dependabot, ver .github/dependabot.yml)
+        # modo rootfs: abre o jar e lê as bibliotecas de dentro dele (o modo "fs" não abre jars e não via nenhuma).
+        # Barra o build com vulnerabilidade HIGH/CRITICAL que já tenha correção publicada; as atualizações chegam
+        # pelos pull requests do Dependabot (.github/dependabot.yml). A conferência de que o jar foi lido evita
+        # um "0 vulnerabilidades" falso.
         run: |
-          docker run --rm -v "$PWD/hub-fiscal/target:/alvo:ro" aquasec/trivy:0.58.1             fs --scanners vuln --severity HIGH,CRITICAL --exit-code 0 --no-progress /alvo
+          docker run --rm -v "$PWD/hub-fiscal/target/hub-fiscal.jar:/alvo/hub-fiscal.jar:ro" aquasec/trivy:0.58.1 \
+            rootfs --scanners vuln --list-all-pkgs --format json --no-progress -q /alvo > trivy.json
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open("trivy.json"))
+          libs = [p for r in d.get("Results", []) for p in (r.get("Packages") or [])]
+          vulns = [v for r in d.get("Results", []) for v in (r.get("Vulnerabilities") or [])]
+          graves = [v for v in vulns if v["Severity"] in ("HIGH", "CRITICAL") and v.get("FixedVersion")]
+          print(f"bibliotecas lidas no jar: {len(libs)}; vulnerabilidades: {len(vulns)}; graves com correção: {len(graves)}")
+          for v in vulns:
+              print(f'  {v["Severity"]:8} {v["VulnerabilityID"]:20} {v["PkgName"]} {v["InstalledVersion"]} -> {v.get("FixedVersion", "-")}')
+          if len(libs) < 20:
+              sys.exit("o Trivy não leu as bibliotecas do jar")
+          sys.exit(1 if graves else 0)
+          PY
       - name: Sintaxe dos scripts de Linux
         run: |
           for f in scripts/linux/*.sh; do bash -n "$f"; done
-          python3 -m py_compile scripts/linux/testes/teste-classificacao.py
+          python3 -m py_compile scripts/linux/testes/teste-classificacao.py scripts/linux/testes/auditoria/*.py
+          bash -n scripts/linux/testes/auditoria/seg_vivo.sh
+      - name: Sintaxe dos scripts das telas (JavaScript)
+        run: for f in $(find hub-fiscal/src/main/resources/static/js -name '*.js'); do node --check "$f"; done

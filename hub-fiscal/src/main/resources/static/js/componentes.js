@@ -336,18 +336,51 @@
         <span class="sutil">${esc(opts.dica || '')}</span>
         <input type="file" hidden ${opts.multiplo === false ? '' : 'multiple'} accept="${esc(opts.aceita || '')}">
       </div>
-      <ul class="lista-arquivos"></ul>
+      <div class="arquivos-sel" hidden>
+        <div class="arquivos-cab">
+          <span class="arquivos-resumo" aria-live="polite"></span>
+          <input type="search" class="arquivos-filtro" placeholder="Filtrar pelo nome" aria-label="Filtrar os arquivos pelo nome" hidden>
+          <button type="button" class="btn-link arquivos-limpar">Remover todos</button>
+        </div>
+        <ul class="lista-arquivos"></ul>
+      </div>
     </div>`);
     container.appendChild(raiz);
     const zona = raiz.querySelector('.upload');
-    const input = raiz.querySelector('input');
+    const input = raiz.querySelector('input[type=file]');
+    const caixa = raiz.querySelector('.arquivos-sel');
     const lista = raiz.querySelector('.lista-arquivos');
+    const filtro = raiz.querySelector('.arquivos-filtro');
+    const tamanho = (b) => (b >= 1024 * 1024 ? `${(b / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+    const tipo = (n) => { const m = /\.([a-z0-9]{1,5})$/i.exec(n); return m ? m[1].toUpperCase() : 'outros'; };
+    // muitos arquivos: resumo (quantidade, tamanho e tipos), lista em linhas com altura limitada e filtro pelo nome
     const desenhar = () => {
-      lista.innerHTML = arquivos.map((f, i) => `<li>${esc(f.name)} <span class="sutil">(${(f.size / 1024).toFixed(0)} KB)</span> <button class="btn-link" data-rm="${i}" title="Remover">×</button></li>`).join('');
-      lista.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => { arquivos.splice(Number(b.dataset.rm), 1); desenhar(); opts.aoMudar && opts.aoMudar(arquivos); }; });
+      caixa.hidden = !arquivos.length;
+      const total = arquivos.reduce((s, f) => s + f.size, 0);
+      const tipos = {};
+      arquivos.forEach((f) => { const t = tipo(f.name); tipos[t] = (tipos[t] || 0) + 1; });
+      raiz.querySelector('.arquivos-resumo').innerHTML = `<strong>${arquivos.length} arquivo${arquivos.length === 1 ? '' : 's'}</strong> · ${tamanho(total)}`
+        + (Object.keys(tipos).length ? ` <span class="sutil">· ${Object.entries(tipos).sort((a, b) => b[1] - a[1]).map(([t, n]) => `${n} ${esc(t)}`).join(' · ')}</span>` : '');
+      filtro.hidden = arquivos.length < 8;
+      if (filtro.hidden) filtro.value = '';
+      const termo = filtro.value.trim().toLowerCase();
+      lista.innerHTML = arquivos.map((f, i) => (termo && !f.name.toLowerCase().includes(termo) ? ''
+        : `<li><span class="arq-nome" title="${esc(f.name)}">${esc(f.name)}</span><span class="arq-tam">${tamanho(f.size)}</span>`
+          + `<button type="button" class="btn-link" data-rm="${i}" title="Remover ${esc(f.name)}" aria-label="Remover ${esc(f.name)}">×</button></li>`)).join('')
+        || (termo ? '<li class="sutil">Nenhum arquivo com esse nome.</li>' : '');
+      lista.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => { arquivos.splice(Number(b.dataset.rm), 1); desenhar(); }; });
       opts.aoMudar && opts.aoMudar(arquivos);
     };
-    const adicionar = (fs) => { arquivos = opts.multiplo === false ? [fs[0]] : arquivos.concat(Array.from(fs)); desenhar(); };
+    filtro.oninput = desenhar;
+    raiz.querySelector('.arquivos-limpar').onclick = () => { arquivos = []; desenhar(); };
+    // o mesmo arquivo (nome, tamanho e data) escolhido de novo não entra duas vezes
+    const chave = (f) => `${f.name}|${f.size}|${f.lastModified}`;
+    const adicionar = (fs) => {
+      if (opts.multiplo === false) { arquivos = fs.length ? [fs[0]] : arquivos; desenhar(); return; }
+      const ja = new Set(arquivos.map(chave));
+      Array.from(fs).forEach((f) => { if (!ja.has(chave(f))) { ja.add(chave(f)); arquivos.push(f); } });
+      desenhar();
+    };
     zona.onclick = () => input.click();
     zona.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') input.click(); };
     input.onchange = () => { adicionar(input.files); input.value = ''; };

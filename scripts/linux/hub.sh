@@ -89,7 +89,9 @@ criar_admin() {
   [[ "$senha" == "$senha2" ]] || morrer "As senhas não conferem."
   local cookies corpo resposta codigo token cabecalho
   cookies=$(mktemp)
-  trap 'rm -f "$cookies"' RETURN
+  # remove o arquivo ao sair da função e desfaz o trap: sem o "trap - RETURN", ele continuava ativo e disparava no
+  # retorno da função seguinte, quando $cookies (local) já não existia ("cookies: unbound variable", saída com erro)
+  trap "rm -f '$cookies'; trap - RETURN" RETURN
   curl -s -m 10 -c "$cookies" -b "$cookies" http://127.0.0.1:8090/auth/csrf >/dev/null || morrer "Não foi possível falar com o hub."
   # o hub compara o cabeçalho com o valor do cookie XSRF-TOKEN (como o navegador faz), não com o token do JSON
   token=$(awk -F'\t' '$6 == "XSRF-TOKEN" { print $7 }' "$cookies" | tail -n 1)

@@ -127,6 +127,10 @@ public class CenarioCbsService {
                 avisos.add(item + ": CBS monofásica (alíquota por unidade) mantida como na calculadora oficial.");
                 continue;
             }
+            if (g.get("vBC") != null && numero(g.get("vBC")) == null) {
+                avisos.add(item + ": base de cálculo (vBC) não numérica; CBS mantida como na calculadora oficial.");
+                continue;
+            }
             BigDecimal base = numeroOuZero(g.get("vBC"));
             boolean ajustado = false;
 
@@ -149,16 +153,16 @@ public class CenarioCbsService {
             BigDecimal vAntes = numeroOuZero(gCbs.get("vCBS"));
             BigDecimal bruto = dinheiro(base.multiply(efetiva).divide(CEM, 10, ARREDONDAMENTO));
 
-            gCbs.put("pCBS", aliquota(alvo));
+            definir(gCbs, "pCBS", aliquota(alvo));
             if (gCbs.get("gRed") instanceof ObjectNode gRed) {
-                gRed.put("pAliqEfet", aliquota(efetiva));
+                definir(gRed, "pAliqEfet", aliquota(efetiva));
             }
             BigDecimal devida = bruto;
             if (gCbs.get("gDif") instanceof ObjectNode dif) {
                 // diferimento: parte diferida = CBS × % diferido; a devida é o restante
                 BigDecimal vDifAntes = numeroOuZero(dif.get("vDif"));
                 BigDecimal vDif = dinheiro(bruto.multiply(numeroOuZero(dif.get("pDif"))).divide(CEM, 10, ARREDONDAMENTO));
-                dif.put("vDif", vDif);
+                definir(dif, "vDif", vDif);
                 dvDif = dvDif.add(vDif.subtract(vDifAntes));
                 devida = bruto.subtract(vDif);
             }
@@ -167,7 +171,7 @@ public class CenarioCbsService {
                 dvDev = dvDev.add(escalarValores(gCbs.get("gDevTrib"), fator));
                 avisos.add(item + ": devolução de tributo da CBS ajustada proporcionalmente (× " + fmt(alvo) + " ÷ " + fmt(pOficial) + ").");
             }
-            gCbs.put("vCBS", devida);
+            definir(gCbs, "vCBS", devida);
             dvCbs = dvCbs.add(devida.subtract(vAntes));
             if (ibscbs.path("memoriaCalculo").get("cbs") != null && ibscbs.path("memoriaCalculo") instanceof ObjectNode mem) {
                 mem.put("cbs", mem.get("cbs").asString("").replace("alíquota de " + fmt(pOficial) + "%",
@@ -217,9 +221,9 @@ public class CenarioCbsService {
             BigDecimal base = numeroOuZero(trecho.get("baseCalculo"));
             BigDecimal antes = numeroOuZero(cbs.get("tributoCalculado"));
             BigDecimal depois = dinheiro(base.multiply(efetiva).divide(CEM, 10, ARREDONDAMENTO));
-            cbs.put("aliquota", alvo);
-            cbs.put("aliquotaEfetiva", efetiva.setScale(4, ARREDONDAMENTO));
-            cbs.put("tributoCalculado", depois);
+            definir(cbs, "aliquota", alvo);
+            definir(cbs, "aliquotaEfetiva", efetiva.setScale(4, ARREDONDAMENTO));
+            definir(cbs, "tributoCalculado", depois);
             soma = soma.add(depois);
             somaAntes = somaAntes.add(antes);
             ajustados++;
@@ -255,8 +259,8 @@ public class CenarioCbsService {
             return false;
         }
         BigDecimal p = alvo.multiply(numero(g.get(campoAliquota))).divide(referencia, 10, ARREDONDAMENTO);
-        g.put(campoAliquota, aliquota(p));
-        g.put(campoValor, dinheiro(base.multiply(p).divide(CEM, 10, ARREDONDAMENTO)));
+        definir(g, campoAliquota, aliquota(p));
+        definir(g, campoValor, dinheiro(base.multiply(p).divide(CEM, 10, ARREDONDAMENTO)));
         return true;
     }
 
@@ -313,7 +317,7 @@ public class CenarioCbsService {
                 if (e.getKey().startsWith("v") && numero(e.getValue()) != null) {
                     BigDecimal antes = numero(e.getValue());
                     BigDecimal depois = dinheiro(antes.multiply(fator));
-                    g.put(e.getKey(), depois);
+                    definir(g, e.getKey(), depois);
                     delta = delta.add(depois.subtract(antes));
                 }
             }
@@ -321,9 +325,21 @@ public class CenarioCbsService {
         return delta;
     }
 
+    /**
+     * Grava o valor no mesmo tipo do campo original: a calculadora devolve vários valores como texto ("0.56"); a
+     * resposta reescalada mantém o formato, para a tela e quem consome a resposta lerem igual à oficial.
+     */
+    private static void definir(ObjectNode o, String campo, BigDecimal valor) {
+        if (o.get(campo) != null && o.get(campo).isString()) {
+            o.put(campo, valor.toPlainString());
+        } else {
+            o.put(campo, valor);
+        }
+    }
+
     private static void somar(ObjectNode o, String campo, BigDecimal delta) {
         if (o.has(campo)) {
-            o.put(campo, dinheiro(numeroOuZero(o.get(campo)).add(delta)));
+            definir(o, campo, dinheiro(numeroOuZero(o.get(campo)).add(delta)));
         }
     }
 

@@ -23,6 +23,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *                                  (padrão BrasilAPI); {@code desativada} desliga o botão "Consultar CNPJ"
  * @param lotesSimultaneos          processamentos em lote ao mesmo tempo; os demais esperam na fila (memória)
  * @param resultadosPorUsuario      resultados de lote guardados por usuário (os mais antigos saem antes da retenção)
+ * @param alertasUrl                destino dos avisos de segurança (ntfy, Discord, Slack ou POST de texto); vazio ou
+ *                                  {@code desativada}: só o log ({@code [ALERTA]})
+ * @param limites                   quantas requisições cada usuário pode fazer por janela (proteção contra abuso)
+ * @param sessaoMaximaHoras         duração máxima de uma sessão, mesmo com uso contínuo (depois pede login de novo)
  */
 @ConfigurationProperties(prefix = "hub")
 public record HubProperties(
@@ -39,7 +43,23 @@ public record HubProperties(
         String atualizacaoManual,
         String consultaCnpjUrl,
         int lotesSimultaneos,
-        int resultadosPorUsuario) {
+        int resultadosPorUsuario,
+        String alertasUrl,
+        Limites limites,
+        int sessaoMaximaHoras) {
+
+    /**
+     * Limites por usuário. {@code lotes}: processamentos (classificação, auditoria, importação no simulador) a cada 10
+     * minutos; {@code arquivos}: planilhas e PDFs gerados a cada 10 minutos; {@code calculos}: chamadas às
+     * calculadoras pelo proxy por minuto.
+     */
+    public record Limites(int lotes, int arquivos, int calculos) {
+        public Limites {
+            lotes = lotes <= 0 ? 60 : lotes;
+            arquivos = arquivos <= 0 ? 300 : arquivos;
+            calculos = calculos <= 0 ? 1200 : calculos;
+        }
+    }
 
     /**
      * Cenário de simulação da CBS com alíquota diferente da oficial (ex.: alíquota estimada para o regime
@@ -85,6 +105,12 @@ public record HubProperties(
         }
         if (resultadosPorUsuario <= 0) {
             resultadosPorUsuario = 5;
+        }
+        if (limites == null) {
+            limites = new Limites(0, 0, 0);
+        }
+        if (sessaoMaximaHoras <= 0) {
+            sessaoMaximaHoras = 12;
         }
     }
 }

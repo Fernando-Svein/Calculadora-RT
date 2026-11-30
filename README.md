@@ -23,9 +23,15 @@ usuário, no canto superior direito), o administrador cadastra a equipe:
 - cada usuário novo recebe uma **senha provisória**, mostrada uma única vez, que ele troca no primeiro acesso;
 - perfis: **Usuário** (usa as ferramentas que o administrador liberar para ele) e **Administrador** (todas as ferramentas e gestão de usuários);
 - **Desativar** bloqueia o acesso na hora (inclusive de quem está logado); **Redefinir senha** gera nova provisória;
-- senhas com no mínimo 8 caracteres, letras e números, guardadas com BCrypt; 5 erros seguidos bloqueiam o usuário por 15 minutos,
-  e 20 erros do mesmo computador bloqueiam esse computador por 15 minutos; trocar a senha encerra as outras sessões do usuário;
-  a sessão expira após 8 horas sem uso.
+- senhas com no mínimo 8 caracteres, letras e números, guardadas com BCrypt; 5 erros seguidos bloqueiam o usuário **naquele
+  computador** por 15 minutos (errar a senha de alguém de propósito não trava a conta da pessoa); 30 erros do mesmo usuário vindos
+  de vários computadores bloqueiam a conta; 20 erros do mesmo computador bloqueiam esse computador; reativar o usuário ou redefinir
+  a senha desbloqueia; trocar a senha encerra as outras sessões do usuário;
+- a sessão expira após 8 horas sem uso e, mesmo em uso contínuo, após 12 horas (`hub.sessao-maxima-horas`);
+- limites por usuário (`hub.limites`) para lotes, planilhas/PDFs e cálculos: ao passar, o hub responde "tente novamente em…";
+- alertas de segurança (bloqueios, limite de uso, erro interno) vão para o log com `[ALERTA]` e, se configurado
+  `hub.alertas-url` (ntfy, Discord ou Slack), também para o celular;
+- `/saude` responde `{"status":"ok"}` sem login, para monitores de disponibilidade.
 
 Os usuários ficam em `dados\hub-usuarios.db` – **inclua esse arquivo no backup** do servidor. Se perder o acesso de todos
 os administradores, pare o hub, renomeie esse arquivo e inicie de novo: o primeiro acesso volta a ser oferecido no servidor.

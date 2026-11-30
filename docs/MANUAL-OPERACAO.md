@@ -112,12 +112,29 @@ ssh hub@hubfiscal
 
 - O instalador mostra "Firewall (ufw) inativo: nada a fazer": é só informativo. As calculadoras atendem apenas a
   própria VM; da rede só responde o hub (8090, com login) e o SSH (22).
-- Camada extra opcional (libere o SSH **antes**, senão o acesso remoto cai):
-  ```bash
-  sudo ufw allow 22/tcp
-  sudo ufw allow from 192.168.0.0/16 to any port 8090 proto tcp
-  sudo ufw enable
-  ```
+- Firewall pelo próprio hub: `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh firewall`. Mostra as portas abertas
+  para fora hoje, pergunta se a 8090 fica aberta para a internet ou só para redes internas, avisa quais portas serão
+  **fechadas** e só liga o ufw se você digitar `ATIVAR`. Libera sempre o SSH (a porta configurada no sshd), 80 e 443.
+  Não roda sozinho no instalar/atualizar, porque a VM pode ter outros sistemas usando portas. Confira antes o que são
+  portas desconhecidas (ex.: `sudo ss -ltnp | grep 9101`).
+- **fail2ban** (se instalado: `sudo apt install -y fail2ban`): o instalador e o `atualizar-hub` criam o filtro
+  `/etc/fail2ban/filter.d/hubfiscal.conf` e a regra `jail.d/hubfiscal.conf`. 10 erros de login em 10 minutos
+  bloqueiam o endereço no firewall por 1 hora, além do bloqueio do próprio hub. Ver bloqueados:
+  `sudo fail2ban-client status hubfiscal`; desbloquear: `sudo fail2ban-client set hubfiscal unbanip <ip>`.
+- **Bloqueio no hub:** 5 senhas erradas bloqueiam aquele usuário **naquele computador** por 15 minutos (a dona da
+  conta continua entrando do computador dela); 30 erros do mesmo usuário vindos de vários computadores bloqueiam a
+  conta; 20 erros de um computador em vários usuários bloqueiam o computador. Reativar o usuário ou redefinir a
+  senha (tela Usuários) desbloqueia na hora.
+- **Limites de uso por usuário** (`hub.limites`): lotes e planilhas/PDFs a cada 10 minutos e cálculos por minuto.
+  Ao passar: HTTP 429 com "tente novamente em…" e um alerta. Protege contra abuso ou sessão roubada.
+- **Sessão:** expira após 8 h sem uso e, mesmo em uso contínuo, após 12 h (`hub.sessao-maxima-horas`).
+- **Alertas de segurança:** computador/conta bloqueados, limite de uso atingido, erro interno e backup com problema
+  vão para o log com `[ALERTA]` (`grep ALERTA /opt/hub-fiscal/logs/hub.log`). Para receber no celular, informe
+  `hub.alertas-url` em `/etc/hubfiscal/hub.yml` (ver seção 7): ntfy (app gratuito; use um tópico difícil de
+  adivinhar, ex.: `https://ntfy.sh/hubfiscal-8f3k2q9x`), webhook do Discord ou do Slack. Mesmo assunto no máximo a
+  cada 10 minutos.
+- **Monitor de disponibilidade:** `http://<servidor>:8090/saude` responde `{"status":"ok"}` sem login (para
+  UptimeRobot, Uptime Kuma etc.). Não mostra mais nada; a situação detalhada fica em Sistema → Situação do sistema.
 - Uso **somente interno**: nunca redirecionar a porta 8090 para a internet. O acesso é HTTP (sem criptografia);
   HTTPS com certificado interno é o próximo passo recomendado se houver Wi-Fi de visitantes na mesma rede.
 
@@ -180,7 +197,10 @@ Todos com `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh <comando>`:
 | `verificar` | atualiza as calculadoras **só se** a Receita publicou versão nova; se falhar, volta à anterior |
 | `atualizar` | força a atualização das calculadoras (git pull, base nova, compilação, reinício) |
 | `atualizar-hub` | baixa a versão nova do **Hub Fiscal** (branch `ubuntu-server`), recompila e reinicia só o hub |
-| `backup` | copia `dados/` para `backups/` agora (o automático roda todo dia às 02:30; ficam as 14 últimas cópias) |
+| `backup` | copia `dados/` para `backups/` agora, criptografado se houver chave, confere a restauração e envia cópia para fora se configurado (o automático roda todo dia às 02:30; ficam as 14 últimas cópias) |
+| `backup-chave` | cria a chave de criptografia dos backups em `/etc/hubfiscal/backup.senha` (guarde uma cópia fora da VM) |
+| `backup-testar` | restaura o último backup numa pasta temporária e confere integridade dos bancos e quantidade de usuários |
+| `firewall` | mostra as portas abertas e, com confirmação, liga o ufw só com SSH, 80, 443 e 8090 (ver 2.5) |
 | `testar` | testa a classificação de cClassTrib numa cópia do hub na porta 8091 (usuários temporários; não toca no hub em uso): NF-e com um item por situação (correto, REG-011, REG-006, REG-005, REG-029, benefício não aplicado), conferência na calculadora oficial, planilha e vigência 2027. Não precisa de sudo. Arquivos em `scripts/linux/testes/` |
 
 Comandos do systemd úteis:
@@ -251,9 +271,21 @@ No computador de desenvolvimento (Windows, branch `main`):
   resto se recria a partir dos repositórios.
 - **Backup automático:** todo dia às 02:30 (`hubfiscal-backup.timer`) o hub grava
   `/opt/hub-fiscal/backups/dados-AAAAMMDD-HHMMSS.tar.gz` (bancos copiados com o `.backup` do sqlite3) e mantém as 14
-  últimas cópias. Para fazer na hora: `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh backup`. Copie essa pasta para
-  fora da VM de vez em quando (outro servidor, nuvem): se a VM se perder, os backups vão junto.
-- **Restaurar:** `hub.sh parar`, `sudo tar -xzf backups/dados-....tar.gz -C /opt/hub-fiscal`,
+  últimas cópias. Para fazer na hora: `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh backup`.
+- **Criptografia (recomendado):** `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh backup-chave` cria
+  `/etc/hubfiscal/backup.senha` (só root lê). A partir daí os backups saem como `.tar.gz.gpg` (AES-256). Copie a
+  chave (`sudo cat /etc/hubfiscal/backup.senha`) para um gerenciador de senhas **fora da VM**: sem ela, os backups
+  criptografados não abrem. Sem chave, o backup continua sendo feito, sem criptografia, com um aviso.
+- **Cópia fora da VM:** crie `/etc/hubfiscal/backup.conf` com `BACKUP_DESTINO="usuario@servidor:/pasta/backups"`
+  (rsync por SSH com chave, sem senha; teste antes com `sudo ssh usuario@servidor`) ou uma pasta montada
+  (`BACKUP_DESTINO="/mnt/nas/hubfiscal"`). Cada backup é enviado logo depois de gravado; se falhar, sai um alerta.
+- **Teste de restauração automático:** cada backup é restaurado numa pasta temporária e conferido (descriptografa,
+  descompacta, `PRAGMA integrity_check` em cada banco, quantidade de usuários igual à do banco em uso). O resultado
+  fica em `/opt/hub-fiscal/logs/ultimo-backup.json`; se falhar, sai um alerta. Para conferir na hora:
+  `hub.sh backup-testar`.
+- **Restaurar:** `hub.sh parar`; se o arquivo for `.gpg`, primeiro
+  `sudo gpg --batch --pinentry-mode loopback --passphrase-file /etc/hubfiscal/backup.senha -o /tmp/dados.tar.gz -d backups/dados-....tar.gz.gpg`;
+  depois `sudo tar -xzf <arquivo .tar.gz> -C /opt/hub-fiscal`,
   `sudo chown -R hubfiscal:hubfiscal /opt/hub-fiscal/dados` e `hub.sh iniciar`.
 - **Logs:** os arquivos de `logs/` giram todo dia (`/etc/logrotate.d/hubfiscal`), compactados, por 30 dias.
 - Alternativa: backup/ponto de verificação da VM inteira no Hyper-V.
@@ -276,6 +308,19 @@ No computador de desenvolvimento (Windows, branch `main`):
 | `retencao-resultados-minutos` | 240 | quanto tempo um resultado de lote fica disponível para download |
 | `resultados-por-usuario` | 5 | resultados de lote guardados por usuário; o mais antigo sai antes da retenção |
 | `lotes-simultaneos` | 2 | lotes processados ao mesmo tempo; os demais esperam na fila (a tela mostra "Na fila") |
+| `limites.lotes` / `arquivos` / `calculos` | 60 / 300 / 1200 | por usuário: lotes e planilhas/PDFs a cada 10 min, cálculos por minuto (429 ao passar) |
+| `sessao-maxima-horas` | 12 | duração máxima da sessão mesmo em uso (por inatividade: 8 h) |
+| `alertas-url` | `desativada` | endereço que recebe os alertas de segurança (ntfy, Discord ou Slack) |
+
+**Ajustes deste servidor fora do repositório:** `/etc/hubfiscal/hub.yml` (criado pelo instalador, dono root, grupo
+hubfiscal, 640). O hub lê esse arquivo por cima do `application.yml`, e o `atualizar-hub` não mexe nele. Exemplo:
+
+```yaml
+hub:
+  alertas-url: https://ntfy.sh/hubfiscal-8f3k2q9x
+  limites:
+    calculos: 2000
+```
 
 O hub roda com no máximo 2 GB de memória (`MEMORIA_HUB` em `scripts/linux/comum.sh`). Se faltar, o Java encerra e o
 systemd religa em 10 segundos, em vez de ficar travado. Para mudar: ajuste a variável e rode `hub.sh atualizar-hub`.
@@ -309,6 +354,9 @@ Depois de alterar: `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh reiniciar`.
 | Onde | Bug | Correção | Teste que cobre |
 |---|---|---|---|
 | `scripts/linux/hub.sh` (criar-admin) | token CSRF errado (403) | envia o cookie `XSRF-TOKEN` | uso manual na VM |
+| login (`UsuarioService`) | errar a senha de alguém de propósito travava a conta da pessoa em todos os computadores | bloqueio por usuário + computador; conta só com 30 erros de vários computadores | `ProtecaoAcessoTest` |
+| Comparador / Empresas / pergunta "Adicionar empresas?" | resposta lenta chegando depois de trocar de tela: erro de JavaScript ou janela por cima da tela nova | só atualiza/abre se a tela ainda estiver aberta | `testes/navegador/telas.py` |
+| proxy das calculadoras | erros repassavam campos internos (`instance`, `type`) | removidos nas respostas de erro | validação na VPS |
 | `hub.sh` / `SistemaController` | JSON de atualização vazio → "Falhou" | gravação atômica; vazio = null | suíte Funcional |
 | `hub.sh atualizar-hub` | passos novos só rodavam na 2ª execução | `exec` do script novo após o pull | uso na VM |
 | `SpedParser` | SPED de 244 MB estourava a memória (1,2 GB de heap) | leitura linha a linha, UTF-8 validado sem alocar, itens sem mapas vazios | medição: erro → 6,4 s |
@@ -375,6 +423,16 @@ oficial. Não precisam das calculadoras no ar e rodam no GitHub Actions a cada p
 
 **No servidor Linux:** `bash /opt/hub-fiscal/scripts/linux/hub.sh testar` (classificação de cClassTrib contra a
 calculadora oficial que está no ar, numa cópia isolada do hub).
+
+**Telas no navegador:** `testes/navegador/telas.py` (Playwright com o Chrome instalado) contra uma cópia de teste
+do hub com banco de usuários vazio. Percorre todas as telas (sem erro de JavaScript, bloqueio de CSP ou 5xx),
+os fluxos principais, o celular e o **teste de XSS**: `testes/navegador/nfe-xss.xml` traz HTML/JavaScript em
+todos os campos mostrados, e nada pode executar. Instruções no início do arquivo.
+
+**GitHub:** o CI (`.github/workflows/ci.yml`) compila, roda os testes e varre as bibliotecas do jar com o Trivy
+(vulnerabilidades HIGH/CRITICAL no log). O Dependabot (`.github/dependabot.yml`) abre pull requests semanais com
+versões novas das bibliotecas e das ações. Para receber os alertas de segurança: GitHub → Settings → Code security
+→ ativar *Dependabot alerts* e *Dependabot security updates*.
 
 `testar-hub.bat` sobe uma cópia isolada do hub (porta 8091, bancos temporários, API de CNPJ simulada) e roda 225 testes:
 

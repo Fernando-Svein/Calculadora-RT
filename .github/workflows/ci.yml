@@ -24,6 +24,11 @@ jobs:
       - name: Compilar e testar
         working-directory: hub-fiscal
         run: sh ./mvnw --batch-mode --no-transfer-progress verify
+      - name: Vulnerabilidades conhecidas nas bibliotecas (Trivy)
+        # varre as bibliotecas dentro do jar compilado; mostra HIGH/CRITICAL no log sem barrar o build
+        # (as correções chegam pelos pull requests do Dependabot, ver .github/dependabot.yml)
+        run: |
+          docker run --rm -v "$PWD/hub-fiscal/target:/alvo:ro" aquasec/trivy:0.58.1             fs --scanners vuln --severity HIGH,CRITICAL --exit-code 0 --no-progress /alvo
       - name: Sintaxe dos scripts de Linux
         run: |
           for f in scripts/linux/*.sh; do bash -n "$f"; done

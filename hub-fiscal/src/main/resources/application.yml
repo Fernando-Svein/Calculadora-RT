@@ -1,5 +1,12 @@
 server:
   port: 8090
+  # Atrás de um proxy HTTPS na própria máquina (nginx/Caddy), o IP real do usuário vem em X-Forwarded-For. Só pedidos
+  # vindos de 127.0.0.1 podem informar esse cabeçalho: de qualquer outro endereço ele é ignorado (ninguém consegue
+  # "fingir" outro IP para escapar do bloqueio de login ou para parecer acesso local).
+  forward-headers-strategy: native
+  tomcat:
+    remoteip:
+      internal-proxies: '127\.0\.0\.1|0:0:0:0:0:0:0:1'
   servlet:
     encoding:
       charset: UTF-8
@@ -15,6 +22,10 @@ server:
 spring:
   application:
     name: hub-fiscal
+  # Ajustes deste servidor fora do repositório (ex.: hub.alertas-url): /etc/hubfiscal/hub.yml, se existir.
+  # Não conflita com o git pull do "hub.sh atualizar-hub".
+  config:
+    import: optional:file:/etc/hubfiscal/hub.yml
   web:
     resources:
       cache:
@@ -42,6 +53,18 @@ hub:
   resultados-por-usuario: 5
   # Processamentos em lote ao mesmo tempo (cada um lê os arquivos inteiros na memória); os demais esperam na fila
   lotes-simultaneos: 2
+  # Limites por usuário (proteção contra abuso ou sessão roubada): lotes e planilhas/PDFs a cada 10 minutos,
+  # cálculos nas calculadoras por minuto. Ao passar: HTTP 429 e um aviso de segurança.
+  limites:
+    lotes: 60
+    arquivos: 300
+    calculos: 1200
+  # Duração máxima da sessão, mesmo com uso contínuo (por inatividade ela expira em 8 h, ver server.servlet.session)
+  sessao-maxima-horas: 12
+  # Avisos de segurança (computador/conta bloqueados, limite de uso, erro interno). Sempre vão para o log com
+  # [ALERTA]; para receber também no celular, informe aqui um endereço: ntfy (ex.: https://ntfy.sh/seu-topico),
+  # webhook do Discord ou do Slack. Melhor configurar em /etc/hubfiscal/hub.yml (fora do repositório).
+  alertas-url: desativada
   # Usuários e senhas do hub (senhas com BCrypt). Faça backup deste arquivo.
   banco-usuarios: ../dados/hub-usuarios.db
   # Empresas atendidas e suas particularidades (regime, município, alíquotas do Simples...). Cadastradas

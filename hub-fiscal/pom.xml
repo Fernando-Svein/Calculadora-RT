@@ -4,7 +4,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>4.1.2</version>
+		<version>4.2.0</version>
 		<relativePath />
 	</parent>
 	<groupId>br.com.escritorio</groupId>
@@ -14,8 +14,10 @@
 	<description>Hub Fiscal (interface interna sobre as calculadoras oficiais da Receita Federal)</description>
 	<properties>
 		<java.version>25</java.version>
-		<poi.version>5.4.1</poi.version>
+		<poi.version>6.0.0</poi.version>
 		<pdfbox.version>3.0.8</pdfbox.version>
+		<!-- versão gerenciada pelo Spring Boot, adiantada para a mais recente (o Dependabot avisa as próximas) -->
+		<sqlite-jdbc.version>3.54.1.0</sqlite-jdbc.version>
 		<maven.build.timestamp.format>yyyyMMddHHmmss</maven.build.timestamp.format>
 		<hub.versao.recursos>${maven.build.timestamp}</hub.versao.recursos>
 	</properties>

@@ -253,7 +253,9 @@
     const areaPub = el.querySelector('[data-publicos]');
     const stConsulta = el.querySelector('[data-consulta-st]');
     mostrarPublicos();
-    api.get('/hub/empresas/consulta-cnpj').then((r) => { el.querySelector('[data-consulta-acoes]').hidden = !(r.ok && r.data.disponivel); });
+    const acoesConsulta = el.querySelector('[data-consulta-acoes]');
+    // a resposta pode chegar depois que o usuário saiu do formulário: só atualiza se ele ainda estiver na tela
+    api.get('/hub/empresas/consulta-cnpj').then((r) => { if (acoesConsulta.isConnected) acoesConsulta.hidden = !(r.ok && r.data.disponivel); });
 
     function mostrarPublicos() {
       areaPub.innerHTML = publicos ? cartaoPublicos(publicos) : '';

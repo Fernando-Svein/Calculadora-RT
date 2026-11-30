@@ -39,6 +39,8 @@ Guia curto para manter o padrão do código. Vale para a `main` e para a branch 
   e o navegador baixa os arquivos novos a cada versão. Script novo entra no `index.html` com esse mesmo sufixo.
 - Peças usadas por mais de uma tela ficam fora de `modulos/` (`componentes.js`, `lotes.js`, `empresa-simulacao.js`).
 - Tabela, linha ou cabeçalho clicável também precisa funcionar pelo teclado (Tab + Enter): o `comp.tabela` já faz isso.
+- Resposta assíncrona que atualiza a tela (`await api...`, `.then`) confere antes se a tela ainda está aberta
+  (`elemento.isConnected`, ou o `location.hash` guardado antes da chamada para janelas): o usuário pode ter trocado de tela.
 
 ## Segurança
 
@@ -48,6 +50,11 @@ Guia curto para manter o padrão do código. Vale para a `main` e para a branch 
 - Serviço externo (ex.: consulta de CNPJ): chamado só pelo servidor, com URL configurável no `application.yml`, tempo limite,
   mensagens claras para falha/limite/inexistente e nunca bloqueando o preenchimento manual. Nos testes, use um mock local
   (ver `testes/mock-cnpj.ps1`): a suíte nunca acessa a internet.
+- Operação nova que gera arquivo ou processa lote: incluir no `LimiteUsoFilter.categoria` (limite por usuário).
+- Evento de segurança relevante (bloqueio, abuso, falha inesperada): `AlertaService.avisar` (log `[ALERTA]` + aviso
+  no endereço configurado em `hub.alertas-url`). Nunca coloque senha, token ou conteúdo de arquivo na mensagem.
+- Resposta de erro não expõe detalhe interno (classe, caminho, `instance` da calculadora): detalhe no log, código na tela.
+- Ajuste específico de um servidor (alertas, limites) vai em `/etc/hubfiscal/hub.yml`, nunca commitado.
 - O hub não ganha privilégios: ações que exigem administrador do servidor (parar/religar serviços) viram um pedido em
   arquivo atendido pelos scripts (ver `sistema/AtualizacaoManual`).
 

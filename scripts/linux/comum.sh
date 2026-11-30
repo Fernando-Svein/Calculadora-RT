@@ -163,24 +163,183 @@ EOF
   ok "Logs com rotação diária (30 dias) e backup diário de dados/ às $HORARIO_BACKUP em $BACKUPS ($COPIAS_BACKUP cópias)"
 }
 
-# Cópia de dados/ em backups/dados-AAAAMMDD-HHMMSS.tar.gz; os bancos SQLite são copiados com o .backup do sqlite3
-# (cópia consistente mesmo com o hub gravando), e só as últimas $COPIAS_BACKUP cópias são mantidas
+# Ajustes deste servidor, fora do repositório (o git pull do atualizar-hub não mexe):
+#   hub.yml       configurações do hub (ex.: hub.alertas-url), lido pelo hub (spring.config.import)
+#   backup.senha  frase da criptografia dos backups (só root lê); sem ela os backups saem sem criptografia
+#   backup.conf   BACKUP_DESTINO="usuario@servidor:/pasta" (ou uma pasta montada): cópia de cada backup fora da VM
+CONF_DIR=/etc/hubfiscal
+SENHA_BACKUP=$CONF_DIR/backup.senha
+CONF_BACKUP=$CONF_DIR/backup.conf
+
+# Aviso de segurança/falha pelos scripts: mesmo destino do hub (hub.alertas-url em /etc/hubfiscal/hub.yml) e o log
+avisar_script() {  # avisar_script <assunto> <mensagem>
+  local url texto="Hub Fiscal – $1: $2"
+  echo "[ALERTA] $1: $2" >>"$LOGS/atualizacao.log"
+  url=$(grep -E '^\s*alertas-url:' "$CONF_DIR/hub.yml" 2>/dev/null | head -1 | sed -E 's/^\s*alertas-url:\s*//; s/^["'"'"']//; s/["'"'"']\s*$//')
+  [[ -z "$url" || "$url" == desativada ]] && return 0
+  if [[ "$url" == *discord.com/api/webhooks* ]]; then
+    curl -fsS -m 10 -H 'Content-Type: application/json' -d "$(jq -n --arg t "$texto" '{content: $t}')" "$url" >/dev/null || true
+  elif [[ "$url" == *hooks.slack.com* ]]; then
+    curl -fsS -m 10 -H 'Content-Type: application/json' -d "$(jq -n --arg t "$texto" '{text: $t}')" "$url" >/dev/null || true
+  else
+    curl -fsS -m 10 -H 'Content-Type: text/plain; charset=utf-8' --data-binary "$texto" "$url" >/dev/null || true
+  fi
+}
+
+# Cópia de dados/ em backups/: bancos SQLite copiados com o .backup do sqlite3 (consistentes mesmo com o hub
+# gravando), tar.gz criptografado com AES-256 (gpg) quando existe /etc/hubfiscal/backup.senha, restauração conferida
+# logo em seguida (descompacta, integridade dos bancos e quantidade de usuários), cópia para fora da VM quando
+# /etc/hubfiscal/backup.conf define BACKUP_DESTINO, e só as últimas $COPIAS_BACKUP cópias mantidas aqui
 fazer_backup() {
-  local tmp nome db
+  local tmp base final destino=""
   [[ -d "$RAIZ/dados" ]] || { aviso "Nada a copiar: $RAIZ/dados não existe"; return 0; }
   mkdir -p "$BACKUPS" && chmod 750 "$BACKUPS"
   tmp=$(mktemp -d)
   cp -a "$RAIZ/dados" "$tmp/dados"
   if command -v sqlite3 >/dev/null; then
+    local db
     for db in "$RAIZ"/dados/*.db; do
       [[ -f "$db" ]] && sqlite3 "$db" ".backup '$tmp/dados/$(basename "$db")'"
     done
   fi
-  nome="$BACKUPS/dados-$(date +%Y%m%d-%H%M%S).tar.gz"
-  tar -czf "$nome" -C "$tmp" dados && chmod 640 "$nome"
+  base="$BACKUPS/dados-$(date +%Y%m%d-%H%M%S).tar.gz"
+  tar -czf "$base" -C "$tmp" dados
   rm -rf "$tmp"
-  ls -1t "$BACKUPS"/dados-*.tar.gz 2>/dev/null | tail -n +$((COPIAS_BACKUP + 1)) | xargs -r rm -f
-  ok "Backup gravado: $nome"
+  if [[ -s "$SENHA_BACKUP" ]]; then
+    gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$SENHA_BACKUP" --symmetric --cipher-algo AES256 \
+      -o "$base.gpg" "$base" && rm -f "$base" && final="$base.gpg" || { falha "Criptografia do backup falhou"; final="$base"; }
+  else
+    final="$base"
+    aviso "Backup sem criptografia (crie a chave com: sudo bash $RAIZ/scripts/linux/hub.sh backup-chave)"
+  fi
+  chmod 640 "$final"
+  ls -1t "$BACKUPS"/dados-*.tar.gz* 2>/dev/null | tail -n +$((COPIAS_BACKUP + 1)) | xargs -r rm -f
+  ok "Backup gravado: $final"
+  verificar_backup "$final" || avisar_script "Backup com problema" "a restauração de teste de $(basename "$final") falhou. Veja logs/ultimo-backup.json."
+  if [[ -f "$CONF_BACKUP" ]]; then
+    # shellcheck disable=SC1090
+    destino=$(. "$CONF_BACKUP"; echo "${BACKUP_DESTINO:-}")
+  fi
+  if [[ -n "$destino" ]]; then
+    if rsync -a -e "ssh -o BatchMode=yes -o ConnectTimeout=20" "$final" "$destino/" 2>>"$LOGS/atualizacao.log"; then
+      ok "Cópia enviada para fora da VM: $destino"
+    else
+      falha "Cópia para $destino falhou"
+      avisar_script "Backup fora da VM falhou" "não foi possível enviar $(basename "$final") para $destino."
+    fi
+  else
+    aviso "Backup só nesta VM (configure BACKUP_DESTINO em $CONF_BACKUP para mandar uma cópia para fora)"
+  fi
+}
+
+# Restaura um backup numa pasta temporária e confere: descriptografa, descompacta, roda PRAGMA integrity_check em
+# cada banco e compara a quantidade de usuários com a do banco em uso. Resultado em logs/ultimo-backup.json.
+verificar_backup() {  # verificar_backup [arquivo] (padrão: o mais recente)
+  local arq=${1:-$(ls -1t "$BACKUPS"/dados-*.tar.gz* 2>/dev/null | head -1)} tmp ok_=1 detalhes=() usuarios="" atual=""
+  [[ -n "$arq" && -f "$arq" ]] || { falha "Nenhum backup encontrado em $BACKUPS"; return 1; }
+  tmp=$(mktemp -d)
+  if [[ "$arq" == *.gpg ]]; then
+    gpg --batch --quiet --pinentry-mode loopback --passphrase-file "$SENHA_BACKUP" -d "$arq" 2>/dev/null | tar -xz -C "$tmp" 2>/dev/null \
+      || { ok_=0; detalhes+=("não foi possível descriptografar/descompactar"); }
+  else
+    tar -xzf "$arq" -C "$tmp" 2>/dev/null || { ok_=0; detalhes+=("não foi possível descompactar"); }
+  fi
+  if [[ $ok_ == 1 ]] && command -v sqlite3 >/dev/null; then
+    local db r
+    for db in "$tmp"/dados/*.db; do
+      [[ -f "$db" ]] || continue
+      r=$(sqlite3 "$db" "PRAGMA integrity_check;" 2>&1)
+      [[ "$r" == ok ]] && detalhes+=("$(basename "$db"): íntegro") || { ok_=0; detalhes+=("$(basename "$db"): $r"); }
+    done
+    usuarios=$(sqlite3 "$tmp/dados/hub-usuarios.db" "SELECT COUNT(*) FROM usuario;" 2>/dev/null)
+    atual=$(sqlite3 "$RAIZ/dados/hub-usuarios.db" "SELECT COUNT(*) FROM usuario;" 2>/dev/null)
+    [[ -n "$atual" && "$usuarios" != "$atual" ]] && { ok_=0; detalhes+=("usuários no backup: ${usuarios:-?}, em uso: $atual"); }
+  fi
+  rm -rf "$tmp"
+  jq -n --arg a "$(basename "$arq")" --arg d "$(date +%Y-%m-%dT%H:%M:%S)" --argjson ok "$([[ $ok_ == 1 ]] && echo true || echo false)" \
+    --arg u "${usuarios:-}" --argjson det "$(printf '%s\n' "${detalhes[@]}" | jq -R . | jq -s .)" \
+    '{arquivo: $a, verificadoEm: $d, restauracaoOk: $ok, usuarios: $u, detalhes: $det}' >"$LOGS/ultimo-backup.json"
+  if [[ $ok_ == 1 ]]; then ok "Restauração de teste OK: $(basename "$arq") (${detalhes[*]})"; else falha "Restauração de teste FALHOU: ${detalhes[*]}"; return 1; fi
+}
+
+# Chave da criptografia dos backups: frase aleatória em /etc/hubfiscal/backup.senha (só root). Guarde uma cópia fora
+# da VM (gerenciador de senhas): sem ela, os backups criptografados não podem ser abertos.
+gerar_chave_backup() {
+  mkdir -p "$CONF_DIR"
+  if [[ -s "$SENHA_BACKUP" ]]; then aviso "A chave já existe em $SENHA_BACKUP (não foi trocada)"; return 0; fi
+  ( umask 077; head -c 48 /dev/urandom | base64 | tr -d '\n' >"$SENHA_BACKUP" )
+  chmod 600 "$SENHA_BACKUP"
+  ok "Chave criada em $SENHA_BACKUP. Copie o conteúdo para um lugar seguro FORA da VM:"
+  echo "   sudo cat $SENHA_BACKUP"
+}
+
+# Pasta de configuração do servidor e vigilância das tentativas de login pelo fail2ban (se estiver instalado)
+configurar_seguranca() {
+  mkdir -p "$CONF_DIR"
+  chown root:"$USUARIO_SERVICO" "$CONF_DIR" && chmod 750 "$CONF_DIR"
+  if [[ ! -f "$CONF_DIR/hub.yml" ]]; then
+    cat >"$CONF_DIR/hub.yml" <<'EOF'
+# Ajustes deste servidor (o "hub.sh atualizar-hub" não mexe neste arquivo). Depois de alterar: hub.sh reiniciar
+hub:
+  # Avisos de segurança no celular: ntfy (ex.: https://ntfy.sh/um-topico-dificil-de-adivinhar), Discord ou Slack
+  alertas-url: desativada
+EOF
+  fi
+  chown root:"$USUARIO_SERVICO" "$CONF_DIR/hub.yml" && chmod 640 "$CONF_DIR/hub.yml"
+  if command -v fail2ban-client >/dev/null && [[ -d /etc/fail2ban ]]; then
+    cat >/etc/fail2ban/filter.d/hubfiscal.conf <<'EOF'
+# Hub Fiscal: senhas erradas e logins bloqueados registrados pelo hub (logs/hub.log)
+[Definition]
+failregex = Login recusado: \S+ de <HOST> \(tentativa
+            Login bloqueado \(tentativas excedidas\): \S+ de <HOST>\s*$
+ignoreregex =
+EOF
+    cat >/etc/fail2ban/jail.d/hubfiscal.conf <<EOF
+# Hub Fiscal: 10 erros de login em 10 minutos bloqueiam o endereço por 1 hora no firewall (além do bloqueio do hub)
+[hubfiscal]
+enabled  = true
+port     = 8090,80,443
+filter   = hubfiscal
+logpath  = $LOGS/hub.log
+maxretry = 10
+findtime = 10m
+bantime  = 1h
+EOF
+    systemctl reload fail2ban 2>/dev/null || systemctl restart fail2ban 2>/dev/null || true
+    ok "fail2ban vigiando os logins do hub (10 erros em 10 min → 1 h de bloqueio)"
+  else
+    aviso "fail2ban não instalado: o bloqueio por tentativas fica só no hub (instale com: sudo apt install -y fail2ban)"
+  fi
+}
+
+# Firewall (ufw), só quando pedido: mostra o que está aberto, avisa o que será fechado e pede confirmação.
+# Não roda sozinho no instalar/atualizar porque a VM pode ter outros sistemas que precisam de portas abertas.
+configurar_firewall() {
+  command -v ufw >/dev/null || morrer "ufw não instalado (sudo apt install -y ufw)"
+  local ssh_porta abertas liberadas resp so_rede=""
+  ssh_porta=$(sshd -T 2>/dev/null | awk '/^port /{print $2; exit}'); ssh_porta=${ssh_porta:-22}
+  etapa "Portas abertas para fora desta VM hoje"
+  abertas=$(ss -ltnH | awk '{print $4}' | grep -vE '^(127\.|\[::1\]|\[::ffff:127\.)' | sed -E 's/.*:([0-9]+)$/\1/' | sort -nu)
+  echo "   $abertas" | tr '\n' ' '; echo
+  read -rp "A porta 8090 (hub) deve ficar aberta para a INTERNET? [s/N] " resp
+  [[ "$resp" =~ ^[sS]$ ]] || so_rede=1
+  liberadas="$ssh_porta 80 443 8090"
+  echo "Serão liberadas: $ssh_porta (SSH), 80 e 443 (web), 8090 (hub$([[ -n $so_rede ]] && echo ', só redes internas'))."
+  local p fechar=()
+  for p in $abertas; do [[ " $liberadas " == *" $p "* ]] || fechar+=("$p"); done
+  [[ ${#fechar[@]} -gt 0 ]] && aviso "Ficarão FECHADAS para fora: ${fechar[*]} (confira se nenhum outro sistema precisa delas)"
+  read -rp "Digite ATIVAR para ligar o firewall: " resp
+  [[ "$resp" == ATIVAR ]] || { aviso "Nada foi alterado."; return 0; }
+  ufw default deny incoming >/dev/null; ufw default allow outgoing >/dev/null
+  ufw allow "$ssh_porta"/tcp comment 'SSH' >/dev/null
+  ufw allow 80/tcp comment 'web' >/dev/null; ufw allow 443/tcp comment 'web' >/dev/null
+  if [[ -n $so_rede ]]; then
+    for p in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16; do ufw allow from "$p" to any port 8090 proto tcp comment 'Hub Fiscal' >/dev/null; done
+  else
+    ufw allow 8090/tcp comment 'Hub Fiscal' >/dev/null
+  fi
+  ufw --force enable >/dev/null
+  ok "Firewall ativo"; ufw status verbose
 }
 
 # Registra o horário do timer de atualização para o hub (só se o timer estiver habilitado)

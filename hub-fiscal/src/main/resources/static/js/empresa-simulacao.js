@@ -192,8 +192,11 @@
    */
   async function perguntarCadastro(token) {
     if (!token) return;
+    const tela = location.hash;
     const r = await api.get('/hub/empresas/encontradas/' + encodeURIComponent(token));
     if (!r.ok || !Array.isArray(r.data) || !r.data.length) return;
+    // a resposta chegou depois que o usuário trocou de tela: a pergunta não abre por cima da tela nova
+    if (location.hash !== tela) return;
     const lista = r.data;
     if (!Hub.modulos.some((m) => m.rota === 'empresas')) {
       Hub.toast(`${lista.length} empresa(s) dos arquivos não estão no cadastro. Peça a quem tem acesso a Cadastros → Empresas para incluí-las.`);

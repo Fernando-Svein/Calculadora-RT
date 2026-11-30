@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 import org.springframework.scheduling.annotation.Scheduled;
@@ -23,6 +22,7 @@ import br.com.escritorio.hubfiscal.config.ErroHandler.ErroNegocio;
 import br.com.escritorio.hubfiscal.infra.Api;
 import br.com.escritorio.hubfiscal.infra.ApiReceitaClient;
 import br.com.escritorio.hubfiscal.infra.ApiResposta;
+import br.com.escritorio.hubfiscal.infra.CacheLimitado;
 import br.com.escritorio.hubfiscal.infra.EndpointsReceita;
 import br.com.escritorio.hubfiscal.infra.J;
 
@@ -54,17 +54,21 @@ public class CatalogoService {
     private final ApiReceitaClient api;
     private final BaseOficial base;
 
-    private final Map<String, Map<String, Map<String, Object>>> cacheClassificacoes = new ConcurrentHashMap<>();
-    private final Map<String, Map<String, String>> cacheFundamentacao = new ConcurrentHashMap<>();
-    private final Map<String, Set<String>> cacheComAnexo = new ConcurrentHashMap<>();
-    private final Map<String, AnaliseNomenclatura> cacheAnalise = new ConcurrentHashMap<>();
-    private final Map<String, Map<String, Object>> cacheNcmApi = new ConcurrentHashMap<>();
-    private final Map<String, Set<String>> cacheComuns = new ConcurrentHashMap<>();
+    // Caches com limite (ver CacheLimitado). Tabelas por data: poucas datas em uso ao mesmo tempo (a de hoje e as
+    // vigências simuladas); por código: os NCM/NBS do movimento de alguns clientes.
+    private static final int DATAS_EM_CACHE = 24;
+    private static final int CODIGOS_EM_CACHE = 20_000;
+    private final CacheLimitado<String, Map<String, Map<String, Object>>> cacheClassificacoes = new CacheLimitado<>(DATAS_EM_CACHE);
+    private final CacheLimitado<String, Map<String, String>> cacheFundamentacao = new CacheLimitado<>(DATAS_EM_CACHE);
+    private final CacheLimitado<String, Set<String>> cacheComAnexo = new CacheLimitado<>(DATAS_EM_CACHE * 2);
+    private final CacheLimitado<String, AnaliseNomenclatura> cacheAnalise = new CacheLimitado<>(CODIGOS_EM_CACHE);
+    private final CacheLimitado<String, Map<String, Object>> cacheNcmApi = new CacheLimitado<>(CODIGOS_EM_CACHE);
+    private final CacheLimitado<String, Set<String>> cacheComuns = new CacheLimitado<>(DATAS_EM_CACHE * 3);
 
-    /** Sigla do documento na API de dados abertos, pelo modelo. */
     /** Início dos textos que são orientação do próprio hub (não vêm das tabelas nem do cálculo da Receita). */
     public static final String ORIENTACAO_HUB = "Orientação do hub (não vem da Receita): ";
 
+    /** Sigla do documento na API de dados abertos, pelo modelo. */
     private static final Map<Integer, String> SIGLAS_DFE = Map.of(55, "NFe", 65, "NFCe", 91, "NFSe");
     /**
      * Atores da venda comum (ids de {@code /dados-abertos/ator/grupos}): fornecedor contribuinte do regime regular
@@ -197,12 +201,6 @@ public class CatalogoService {
     // ------------------------------------------------------------------ análise
 
     /**
-     * Analisa um NCM (8 dígitos) ou NBS (9 dígitos) e devolve as classificações
-     * candidatas, em ordem de prioridade.
-     *
-     * @param tipoDfe modelo do documento (55, 65, 91...) ou null para não filtrar
-     */
-    /**
      * Descrição oficial de NCM (8 dígitos) ou NBS (9 dígitos) na data, com cache durante o uso da função
      * (relatórios agrupados por NCM consultam o mesmo código várias vezes). null quando não existe na base.
      */
@@ -232,6 +230,12 @@ public class CatalogoService {
         }).orElse(null);
     }
 
+    /**
+     * Analisa um NCM (8 dígitos) ou NBS (9 dígitos) e devolve as classificações
+     * candidatas, em ordem de prioridade.
+     *
+     * @param tipoDfe modelo do documento (55, 65, 91...) ou null para não filtrar
+     */
     public AnaliseNomenclatura analisar(Tipo tipo, String codigoBruto, LocalDate data, Integer tipoDfe) {
         String codigo = codigoBruto == null ? "" : codigoBruto.replaceAll("\\D", "");
         String chave = tipo + "|" + codigo + "|" + data + "|" + tipoDfe;

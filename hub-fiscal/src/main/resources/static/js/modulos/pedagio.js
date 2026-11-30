@@ -79,6 +79,9 @@
           return { usadas, aviso: e.regime && e.regime !== 'NORMAL' ? 'A calculadora de pedágio segue o regime regular; esta empresa está cadastrada como ' + esc(Hub.empresas.regimeTexto(e)) + '.' : '' };
         },
       });
+      // trocou o seletor CBS do topo com um resultado na tela: recalcula com a nova CBS
+      let calculado = false;
+      Hub.cenarioCbs.aoMudar(el.querySelector('[data-res]'), () => { if (calculado) el.querySelector('[data-calc]').click(); });
       el.querySelector('[data-calc]').onclick = async () => {
         const ctx = { empresa: emp.empresa(), usadas: emp.usadas(), origem: orig.valor() };
         const f = comp.lerCampos(el.querySelector('.card'));
@@ -105,6 +108,7 @@
           if (!c.ok) { res.innerHTML = Hub.problema(c, 'Não foi possível aplicar o cenário de CBS'); return; }
           r.data = c.data;
         }
+        calculado = true;
         res.innerHTML = `<div class="card"><div class="card-cab"><h2>Resultado</h2><div class="acoes">${Hub.relatorio.botoes()}
             <button class="btn btn-sec btn-peq" data-json>Ver resposta técnica</button></div></div>
           ${Hub.empresas.faixaResultado(ctx.empresa)}

@@ -38,31 +38,37 @@
         pedidos.push(v.municipio ? api.get(api.rg(`${DA}/aliquota-municipio?codigoMunicipio=${v.municipio}&data=${data}`)) : null);
         const [u, uf, mun] = await Promise.all(pedidos);
         await Hub.cenarioCbs.pronto;
-        // alíquota de CBS do cenário (hub.cenario-cbs no application.yml), em destaque para comparar com a oficial
-        const cenario = Hub.cenarioCbs.aliquota()
-          ? `<div class="kpi kpi-cenario"><small>CBS – ${esc(Hub.cenarioCbs.rotulo() || 'cenário')} (sugerida)</small>
-              <strong>${fmt.pct(Hub.cenarioCbs.aliquota())}</strong><span>Não oficial: usada só nas simulações</span></div>` : '';
+        if (!campoData.isConnected) return;
         const valor = (r) => {
           if (!r) return '<span class="sutil">não informado</span>';
           if (!r.ok) return `<span class="sutil">${r.status === 404 ? 'sem alíquota cadastrada' : 'erro ' + r.status}</span>`;
           return fmt.pct(r.data.aliquotaReferencia ?? r.data.aliquota ?? r.data.valor);
         };
+        // CBS conforme o seletor do topo (única fonte): com o cenário, a alíquota dele no lugar da oficial
+        const cen = Hub.cenarioCbs.ativo();
+        const cbsOficial = u && u.ok ? Number(u.data.aliquotaReferencia || 0) : null;
+        const cbs = cen ? Number(Hub.cenarioCbs.aliquota()) : cbsOficial;
+        const kpiCbs = cen
+          ? `<div class="kpi kpi-cenario"><small>CBS – ${esc(Hub.cenarioCbs.rotulo() || 'cenário')}</small><strong>${fmt.pct(cbs)}</strong>
+              <span>Seletor CBS do topo${cbsOficial !== null ? ` · oficial da base: ${fmt.pct(cbsOficial)}` : ''}</span></div>`
+          : `<div class="kpi"><small>CBS (União) – oficial</small><strong>${valor(u)}</strong></div>`;
         const avisos = [...new Set([u, uf, mun].filter((r) => r && r.aviso).map((r) => Hub.avisoSimulado(r.aviso)))];
-        const total = [u, uf, mun].every((r) => r && r.ok)
-          ? Number(u.data.aliquotaReferencia || 0) + Number(uf.data.aliquotaReferencia || 0) + Number(mun.data.aliquotaReferencia || 0) : null;
+        const total = cbs !== null && [uf, mun].every((r) => r && r.ok)
+          ? cbs + Number(uf.data.aliquotaReferencia || 0) + Number(mun.data.aliquotaReferencia || 0) : null;
         res.innerHTML = `<div class="card"><h3>Alíquotas em ${fmt.data(data)}</h3>
           <div class="kpis">
-            <div class="kpi"><small>CBS (União)</small><strong>${valor(u)}</strong></div>
-            ${cenario}
+            ${kpiCbs}
             <div class="kpi"><small>IBS estadual ${esc(v.uf || '')}</small><strong>${valor(uf)}</strong></div>
             <div class="kpi"><small>IBS municipal ${esc(v.nomeMunicipio || '')}</small><strong>${valor(mun)}</strong></div>
             ${total !== null ? `<div class="kpi destaque"><small>Total CBS + IBS</small><strong>${fmt.pct(total)}</strong></div>` : ''}
           </div>
           ${avisos.length ? `<div class="aviso">${avisos.map(esc).join('<br>')}</div>` : ''}
-          ${u && u.status === 404 ? '<div class="info-caixa">Não há alíquota de referência cadastrada para esta data. A partir de 2027 informe as alíquotas nominais nos simuladores.</div>' : ''}
+          ${u && u.status === 404 && !cen ? '<div class="info-caixa">Não há alíquota de referência cadastrada para esta data. A partir de 2027 informe as alíquotas nominais nos simuladores.</div>' : ''}
         </div>`;
       }
       loc.pronto.then(consultar);
+      // trocou o seletor CBS do topo: refaz a consulta com a CBS escolhida
+      Hub.cenarioCbs.aoMudar(res, () => { if (res.innerHTML) consultar(); });
     },
   });
 })();

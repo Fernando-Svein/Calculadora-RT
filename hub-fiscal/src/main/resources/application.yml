@@ -85,13 +85,17 @@ hub:
   arquivo-ultima-atualizacao: ../logs/ultima-atualizacao.json
   # Botão "Atualizar agora" (Sistema > Situação do sistema, só administradores): auto | desativada
   atualizacao-manual: auto
-  # Cenário de simulação da CBS (seletor no topo do hub). As simulações de 2026 são calculadas pela calculadora
-  # oficial (alíquota de teste) e o hub reescala só a CBS para esta alíquota; a partir de 2027 ela é enviada
-  # como alíquota nominal. XML gerado e auditoria de notas usam sempre a alíquota oficial.
+  # Cenário da CBS (seletor no topo do hub): única fonte da alíquota de CBS em todas as telas – simulador, pedágio,
+  # comparador, alíquotas de referência, auditoria e projeção. Em 2026 a calculadora oficial calcula com a alíquota
+  # de teste e o hub reescala só a CBS para "aliquota"; de 2027 em diante a alíquota do seletor vai como nominal.
+  # XML gerado e o status da auditoria (OK/Divergente) usam sempre a alíquota oficial.
   # Para retirar o seletor, apague a linha "aliquota".
   cenario-cbs:
     aliquota: 11.3
     rotulo: Cenário TCU
+    # CBS de 2027 em diante com o seletor em "Oficial": a base oficial não publica alíquota de referência para
+    # esses anos e a calculadora exige uma informada (8.8 = exemplo do contrato da calculadora).
+    nominal-oficial: 8.8
 
 logging:
   level:

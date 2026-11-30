@@ -28,8 +28,16 @@ public final class AuditoriaExcel {
     private AuditoriaExcel() {
     }
 
-    /** Planilha com as abas Resumo e Itens. */
+    /** Planilha com as abas Resumo e Itens, com as colunas do cenário de CBS se ele foi calculado. */
     public static byte[] gerar(ResultadoAuditoria r) {
+        return gerar(r, true);
+    }
+
+    /**
+     * @param comCenario seletor CBS do topo no cenário (ex.: TCU): inclui a CBS do cenário; em "Oficial", só a oficial
+     */
+    public static byte[] gerar(ResultadoAuditoria r, boolean comCenario) {
+        Map<String, Object> cenarioCbs = comCenario ? r.cenarioCbs : null;
         try (Planilha p = new Planilha()) {
             CORES.forEach((s, cor) -> p.corStatus(s.rotulo(), cor));
 
@@ -45,9 +53,9 @@ public final class AuditoriaExcel {
             resumo.add(new String[] { "Totais (itens auditados)" });
             resumo.add(new String[] { "CBS informada no XML", moeda(r.totais.get("xmlVCBS")) });
             resumo.add(new String[] { "CBS calculada – alíquota oficial", moeda(r.totais.get("calcVCBS")) });
-            if (r.cenarioCbs != null) {
-                resumo.add(new String[] { "CBS calculada – " + r.cenarioCbs.get("rotulo") + " ("
-                        + new BigDecimal(String.valueOf(r.cenarioCbs.get("aliquota"))).stripTrailingZeros().toPlainString().replace('.', ',')
+            if (cenarioCbs != null) {
+                resumo.add(new String[] { "CBS calculada – " + cenarioCbs.get("rotulo") + " ("
+                        + new BigDecimal(String.valueOf(cenarioCbs.get("aliquota"))).stripTrailingZeros().toPlainString().replace('.', ',')
                         + "%)", moeda(r.totais.get("cenVCBS")) });
             }
             resumo.add(new String[] { "IBS informado no XML", moeda(r.totais.get("xmlVIBS")) });
@@ -58,14 +66,14 @@ public final class AuditoriaExcel {
                     + "a partir de vProd, frete, seguro, outras despesas, descontos, ICMS, PIS/COFINS etc. Diferenças "
                     + "acima de R$ 0,01 aparecem como Divergente. \"Erro de classificação\" indica que a calculadora "
                     + "rejeitou o CST/cClassTrib/NCM do item (ex.: NCM fora do anexo)."
-                    + (r.cenarioCbs == null ? "" : " As colunas do cenário mostram a CBS do mesmo cálculo com a alíquota do cenário, "
+                    + (cenarioCbs == null ? "" : " As colunas do cenário mostram a CBS do mesmo cálculo com a alíquota do cenário, "
                             + "lado a lado com a oficial (o IBS não muda); são só simulação: o status compara o XML com a alíquota oficial.") });
             VendasExcel.resumo(resumo, r.vendasPorNcm);
             Planilha.secoesArquivosEAvisos(resumo, r.arquivos, r.avisos);
             p.abaResumo("Resumo", "Auditoria IBS/CBS dos documentos fiscais", resumo);
 
-            boolean cen = r.cenarioCbs != null;
-            String rotCen = cen ? String.valueOf(r.cenarioCbs.get("rotulo")) : "";
+            boolean cen = cenarioCbs != null;
+            String rotCen = cen ? String.valueOf(cenarioCbs.get("rotulo")) : "";
             List<Coluna> cols = new ArrayList<>(List.of(Coluna.texto("Status", 18), Coluna.texto("Documento", 7),
                     Coluna.texto("Número", 10), Coluna.texto("Emissão", 11), Coluna.texto("Chave", 46),
                     Coluna.texto("Emitente", 30), Coluna.texto("CNPJ emitente", 19), Coluna.texto("Destinatário", 30),

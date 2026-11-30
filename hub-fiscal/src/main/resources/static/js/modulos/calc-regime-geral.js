@@ -66,11 +66,11 @@
             </div></details>
           <fieldset class="u-mt-12" data-aliq><legend>Alíquotas nominais (obrigatórias a partir de 2027)</legend>
             <div class="grade g4">
-              ${comp.campo('CBS %', '<input name="aCbs" value="8,8" data-num>')}
+              ${comp.campo('CBS %', '<input name="aCbs" data-num>')}
               ${comp.campo('IBS estadual %', '<input name="aIbsUf" value="0,05" data-num>')}
               ${comp.campo('IBS municipal %', '<input name="aIbsMun" value="0,05" data-num>')}
             </div>
-            <span class="ajuda sutil">Valores iniciais são uma estimativa para 2027 – confira as alíquotas vigentes. O resultado sai como cálculo simulado.</span>
+            <span class="ajuda sutil">A CBS segue o seletor CBS do topo. IBS de 2027–2028: 0,05% + 0,05% (LC 214/2025) – confira as alíquotas vigentes. O resultado sai como cálculo simulado.</span>
           </fieldset>
         </div>
         <div class="card"><div class="card-cab"><h3>Itens</h3><button class="btn btn-sec btn-peq" data-add>+ Adicionar item</button></div>
@@ -88,8 +88,11 @@
       const ajustarAliq = () => { fsAliq.hidden = Number(inpData.value.substring(0, 4)) < 2027; };
       inpData.onchange = ajustarAliq;
       ajustarAliq();
-      // 2027 em diante: a CBS do cenário (seletor no topo) vai como alíquota nominal, calculada pela própria calculadora
-      Hub.cenarioCbs.ligarCampoNominal(el.querySelector('[name=aCbs]'), '8,8');
+      // 2027 em diante: a CBS do seletor do topo vai como alíquota nominal, calculada pela própria calculadora
+      Hub.cenarioCbs.ligarCampoNominal(el.querySelector('[name=aCbs]'));
+      // trocou o seletor do topo com um resultado na tela: recalcula com a nova CBS
+      let calculado = false;
+      Hub.cenarioCbs.aoMudar(res, () => { if (calculado) calcular(); });
 
       // empresa da simulação: município do estabelecimento, documento e cClassTrib usuais vêm do cadastro
       let cctPadrao = null;
@@ -286,6 +289,8 @@
 
       async function calcular() {
         const { op, modo } = montarOperacao();
+        // a CBS nominal vem do seletor (não do campo, que pode não ter sido atualizado se a tela abriu antes da configuração)
+        op.itens.forEach((it) => { if (it.aliquotasNominais) it.aliquotasNominais.cbs = Hub.cenarioCbs.aliquotaNominal(); });
         if (!op.municipio) { Hub.toast('Selecione o município.', 'erro'); return; }
         if (!op.itens.length) { Hub.toast('Inclua ao menos um item.', 'erro'); return; }
         // empresa e local no momento do cálculo (vão para a faixa do resultado e para os relatórios)
@@ -300,6 +305,7 @@
           if (!c.ok) { res.innerHTML = Hub.problema(c, 'Não foi possível aplicar o cenário de CBS'); return; }
           r.data = c.data;
         }
+        calculado = true;
         mostrarResultado(op, r, ctx);
       }
 
@@ -492,6 +498,7 @@
         if (o.uf && o.municipio) loc.pronto.then(() => loc.definir(o.uf, o.municipio));
         lista.innerHTML = '';
         res.innerHTML = '';
+        calculado = false;
         let sugeridos = 0;
         o.itens.forEach((it) => {
           const comComp = (it.baseCalculo === null || it.baseCalculo === undefined) && it.componentes && Object.keys(it.componentes).length;
@@ -529,7 +536,7 @@
       el.querySelector('[data-add]').onclick = () => novoItem();
       el.querySelector('[data-calc]').onclick = calcular;
       el.querySelector('[data-exemplo]').onclick = exemplo;
-      el.querySelector('[data-limpar]').onclick = () => { lista.innerHTML = ''; novoItem(); res.innerHTML = ''; };
+      el.querySelector('[data-limpar]').onclick = () => { lista.innerHTML = ''; novoItem(); res.innerHTML = ''; calculado = false; };
       el.querySelector('[data-json-env]').onclick = () => comp.verJson(montarOperacao().op, 'Operação a enviar');
 
       const inicial = {};

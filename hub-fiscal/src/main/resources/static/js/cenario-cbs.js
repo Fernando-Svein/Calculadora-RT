@@ -1,13 +1,15 @@
 /*
-  Cenário de simulação da CBS: seletor no topo ("CBS oficial" × alíquota do cenário) e aplicação nos resultados.
-  A escolha fica no navegador. A reescala é feita pelo servidor (/hub/cenario-cbs), sobre a resposta oficial.
-  Configuração (alíquota e nome): hub.cenario-cbs no application.yml.
+  Cenário da CBS: seletor no topo ("Oficial" × cenário, ex.: TCU 11,3%) – ÚNICA fonte da alíquota de CBS nas telas.
+  Simulador, pedágio, comparador, alíquotas de referência, auditoria e projeção leem daqui e se recalculam sozinhos
+  quando o seletor muda (aoMudar). Nenhuma tela tem seletor ou alíquota de CBS própria.
+  A escolha fica no navegador (vale em todas as telas e entre visitas). A reescala é feita pelo servidor
+  (/hub/cenario-cbs), sobre a resposta oficial. Configuração: hub.cenario-cbs no application.yml.
 */
 'use strict';
 
 (() => {
   const CHAVE = 'hub.cenarioCbs';
-  let config = { disponivel: false };
+  let config = { disponivel: false, nominalOficial: 8.8 };
 
   const escolha = {
     ler() { try { return localStorage.getItem(CHAVE); } catch (e) { return null; } },
@@ -19,18 +21,31 @@
     return !!config.disponivel && escolha.ler() === 'cenario';
   }
 
-  /** Alíquota do cenário no formato dos campos de tela (ex.: "11,3"). */
-  function aliquotaTexto() {
-    return String(config.aliquota).replace('.', ',');
+  /**
+   * CBS nominal de 2027 em diante (a calculadora exige informada): a do cenário, ou com "Oficial" a configurada
+   * em hub.cenario-cbs.nominal-oficial (a base oficial não publica alíquota de referência para esses anos).
+   */
+  function aliquotaNominal() {
+    return ativo() ? Number(config.aliquota) : Number(config.nominalOficial || 8.8);
+  }
+
+  /** Nome curto do que está valendo, para as telas: "Cenário TCU – 11,3%" ou "Oficial". */
+  function descricao() {
+    return ativo() ? `${config.rotulo || 'Cenário'} – ${Hub.fmt.pct(config.aliquota)}` : 'Oficial (calculadora da Receita)';
+  }
+
+  /** Avisa as telas abertas: cada uma se recalcula (aoMudar). */
+  function avisarTelas() {
+    window.dispatchEvent(new CustomEvent('hub:cenario-cbs', { detail: { ativo: ativo() } }));
   }
 
   function montarSeletor() {
     const alvo = document.getElementById('cenarioCbs');
     if (!alvo || !config.disponivel) return;
     alvo.hidden = false;
-    alvo.innerHTML = `<label title="Alíquota da CBS usada nas simulações (Simulador Regime Regular, Pedágio e Comparador)">
+    alvo.innerHTML = `<label title="Alíquota da CBS em todo o hub: simulador, pedágio, comparador, alíquotas, auditoria e projeção">
         <span class="cenario-rotulo">CBS</span>
-        <select aria-label="Alíquota da CBS nas simulações">
+        <select aria-label="Alíquota da CBS em todo o hub">
           <option value="oficial">Oficial (calculadora da Receita)</option>
           <option value="cenario">${Hub.esc(config.rotulo || 'Cenário')} – ${Hub.esc(Hub.fmt.pct(config.aliquota))}</option>
         </select></label>`;
@@ -41,11 +56,32 @@
     sel.onchange = () => {
       escolha.gravar(sel.value);
       marcar();
-      window.dispatchEvent(new CustomEvent('hub:cenario-cbs', { detail: { ativo: ativo() } }));
+      avisarTelas();
       Hub.toast(ativo()
-        ? `Simulações com CBS de ${Hub.fmt.pct(config.aliquota)} (${config.rotulo}). Calcule novamente para aplicar.`
-        : 'Simulações com a alíquota oficial da CBS. Calcule novamente para aplicar.');
+        ? `CBS de ${Hub.fmt.pct(config.aliquota)} (${config.rotulo}) em todo o hub: os resultados abertos foram recalculados.`
+        : 'CBS oficial em todo o hub: os resultados abertos foram recalculados.');
     };
+    // outra aba do navegador trocou o cenário: acompanha (a escolha é uma só)
+    window.addEventListener('storage', (e) => {
+      if (e.key !== CHAVE) return;
+      sel.value = ativo() ? 'cenario' : 'oficial';
+      marcar();
+      avisarTelas();
+    });
+  }
+
+  /**
+   * Chama fn quando o seletor mudar, enquanto el estiver na tela (sai sozinho depois). Uma inscrição por
+   * elemento: chamar de novo com o mesmo el troca a função, sem acumular ouvintes.
+   */
+  function aoMudar(el, fn) {
+    if (el._ouvinteCbs) window.removeEventListener('hub:cenario-cbs', el._ouvinteCbs);
+    const h = () => {
+      if (!el.isConnected) { window.removeEventListener('hub:cenario-cbs', h); el._ouvinteCbs = null; return; }
+      fn(ativo());
+    };
+    el._ouvinteCbs = h;
+    window.addEventListener('hub:cenario-cbs', h);
   }
 
   /** Promessa resolvida quando a configuração do servidor foi lida. */
@@ -74,16 +110,29 @@
       o hub recalculou só a CBS (alíquota × (1 − redução) × base).${extras}</div>`;
   }
 
-  /** Preenche um campo de alíquota nominal da CBS (2027 em diante) conforme o cenário, e acompanha a troca. */
-  function ligarCampoNominal(input, padrao) {
+  /**
+   * Campo da alíquota nominal da CBS (2027 em diante): só leitura, preenchido pelo seletor do topo e acompanhando
+   * a troca. Sem alíquota de CBS editável em tela: o seletor é a única fonte.
+   */
+  function ligarCampoNominal(input) {
+    input.readOnly = true;
+    input.title = 'Definida pelo seletor CBS no topo da página';
     const ajustar = () => {
       // a tela foi trocada: o campo saiu do documento e o ouvinte deixa de existir (evita acumular um por visita)
       if (!input.isConnected) { window.removeEventListener('hub:cenario-cbs', ajustar); return; }
-      input.value = ativo() ? aliquotaTexto() : padrao;
+      input.value = String(aliquotaNominal()).replace('.', ',');
+      const ajuda = input.closest('.campo') && input.closest('.campo').querySelector('.ajuda-cbs');
+      const texto = ativo() ? `${config.rotulo} (seletor CBS do topo)`
+        : 'Oficial: a base não publica a CBS de 2027 em diante; valor de hub.cenario-cbs.nominal-oficial (seletor CBS do topo)';
+      if (ajuda) ajuda.textContent = texto;
+      else if (input.closest('.campo')) input.closest('.campo').insertAdjacentHTML('beforeend', `<span class="ajuda sutil ajuda-cbs">${Hub.esc(texto)}</span>`);
     };
     pronto.then(ajustar);
     window.addEventListener('hub:cenario-cbs', ajustar);
   }
 
-  Hub.cenarioCbs = { pronto, ativo, aplicar, aviso, ligarCampoNominal, rotulo: () => config.rotulo, aliquota: () => config.aliquota };
+  Hub.cenarioCbs = {
+    pronto, ativo, aplicar, aviso, ligarCampoNominal, aoMudar, aliquotaNominal, descricao,
+    disponivel: () => !!config.disponivel, rotulo: () => config.rotulo, aliquota: () => config.aliquota,
+  };
 })();

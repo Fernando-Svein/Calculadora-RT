@@ -92,6 +92,11 @@ public class CenarioCbsService {
         return cenario;
     }
 
+    /** CBS nominal de 2027 em diante com o seletor em "Oficial" (hub.cenario-cbs.nominal-oficial; padrão 8.8). */
+    public BigDecimal nominalOficial() {
+        return cenario != null ? cenario.nominalOficial() : new BigDecimal("8.8");
+    }
+
     private BigDecimal alvo() {
         if (!disponivel()) {
             throw new ErroNegocio("O cenário de CBS não está configurado (hub.cenario-cbs.aliquota no application.yml).");

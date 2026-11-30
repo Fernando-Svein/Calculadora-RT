@@ -143,9 +143,12 @@ public class LoteController {
     }
 
     @GetMapping("/auditoria/{id}/excel")
-    public ResponseEntity<byte[]> excelAuditoria(@PathVariable String id, @AuthenticationPrincipal UsuarioSessao usuario) {
+    public ResponseEntity<byte[]> excelAuditoria(@PathVariable String id,
+            @RequestParam(name = "cenarioCbs", required = false, defaultValue = "true") boolean cenarioCbs,
+            @AuthenticationPrincipal UsuarioSessao usuario) {
         ResultadoAuditoria r = store.obter(id, ResultadoAuditoria.class, usuario.id());
-        return arquivo(AuditoriaExcel.gerar(r), "auditoria-ibs-cbs");
+        // cenarioCbs=false: seletor CBS do topo em "Oficial" – a planilha sai só com a alíquota oficial, como a tela
+        return arquivo(AuditoriaExcel.gerar(r, cenarioCbs), "auditoria-ibs-cbs");
     }
 
     static ResponseEntity<byte[]> arquivo(byte[] bytes, String prefixo) {

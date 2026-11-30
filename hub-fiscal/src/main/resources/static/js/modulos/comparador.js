@@ -43,19 +43,19 @@
           </div>
           <div class="card"><h3>Cenário B – IBS/CBS pelo regime regular</h3>
             <div class="grade g3">
-              ${comp.campo('CBS %', '<input name="aCbs" value="8,8">')}
+              ${comp.campo('CBS %', '<input name="aCbs">')}
               ${comp.campo('IBS estadual %', '<input name="aIbsUf" value="0,05">')}
               ${comp.campo('IBS municipal %', '<input name="aIbsMun" value="0,05">')}
             </div>
-            <p class="sutil u-mt-8">Alíquotas nominais estimadas para o ano; confira as vigentes. Em 2027–2028 o IBS ainda é de teste; a comparação fica mais relevante com as alíquotas cheias (2033).</p>
+            <p class="sutil u-mt-8">A CBS segue o seletor CBS do topo. Em 2027–2028 o IBS ainda é de teste (0,05% + 0,05%); a comparação fica mais relevante com as alíquotas cheias (2033).</p>
           </div>
         </div>
         <div class="acoes u-mb-16"><button class="btn" data-calc>Comparar</button></div>
         <div data-res></div>`;
 
       const loc = comp.seletorMunicipio(el.querySelector('[data-loc]'), { uf: 'SP', municipio: 3550308 });
-      // cenário de CBS (seletor no topo): vai como alíquota nominal, calculada pela própria calculadora
-      Hub.cenarioCbs.ligarCampoNominal(el.querySelector('[name=aCbs]'), '8,8');
+      // CBS do seletor do topo (única fonte): vai como alíquota nominal, calculada pela própria calculadora
+      Hub.cenarioCbs.ligarCampoNominal(el.querySelector('[name=aCbs]'));
       const selAtiv = el.querySelector('[name=cAtivSN]');
       const inpData = el.querySelector('[name=data]');
       const selTipo = el.querySelector('[name=tipo]');
@@ -125,6 +125,9 @@
       emp = Hub.empresas.seletor(el.querySelector('[data-empresa]'), { raiz: el, aoMudar: aplicarEmpresa });
       carregar();
 
+      // trocou o seletor CBS do topo com uma comparação na tela: refaz com a nova CBS
+      let calculado = false;
+      Hub.cenarioCbs.aoMudar(res, () => { if (calculado) el.querySelector('[data-calc]').click(); });
       el.querySelector('[data-calc]').onclick = async () => {
         const f = comp.lerCampos(el);
         const fat = numero(f.faturamento);
@@ -160,7 +163,7 @@
         }
 
         // Cenário B – regime regular
-        const aliqNom = { cbs: numero(f.aCbs) || 0, ibsEstadual: numero(f.aIbsUf) || 0, ibsMunicipal: numero(f.aIbsMun) || 0 };
+        const aliqNom = { cbs: Hub.cenarioCbs.aliquotaNominal(), ibsEstadual: numero(f.aIbsUf) || 0, ibsMunicipal: numero(f.aIbsMun) || 0 };
         const itemRg = { numero: 1, cst: (f.cClassTrib || '000001').substring(0, 3), cClassTrib: f.cClassTrib || '000001', baseCalculo: fat };
         if (nom) itemRg[nfse ? 'nbs' : 'ncm'] = nom;
         if (Number(f.data.substring(0, 4)) >= 2027) itemRg.aliquotasNominais = aliqNom;
@@ -182,6 +185,7 @@
         const recolherB = Math.max(0, debB - credCompras);
         const credClientesA = totA * b2b;
         const credClientesB = debB * b2b;
+        calculado = true;
         const linha = (t, a, b, dica) => `<tr><td>${t}${dica ? `<div class="sutil u-fs-11_5">${dica}</div>` : ''}</td><td class="num">${fmt.moeda(a)}</td><td class="num">${fmt.moeda(b)}</td></tr>`;
         res.innerHTML = `<div class="card"><div class="card-cab"><h2>Comparação</h2><div class="acoes">${Hub.relatorio.botoes()}</div></div>
           ${Hub.empresas.faixaResultado(ctx.empresa)}

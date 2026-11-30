@@ -67,10 +67,18 @@ public record HubProperties(
      * Cenário de simulação da CBS com alíquota diferente da oficial (ex.: alíquota estimada para o regime
      * pleno, em vez da alíquota de teste de 2026). Usado só nas simulações; documentos fiscais usam a oficial.
      *
-     * @param aliquota alíquota da CBS no cenário, em % (ex.: 11.3)
-     * @param rotulo   nome exibido no seletor e nos resultados (ex.: "Cenário TCU")
+     * @param aliquota       alíquota da CBS no cenário, em % (ex.: 11.3)
+     * @param rotulo         nome exibido no seletor e nos resultados (ex.: "Cenário TCU")
+     * @param nominalOficial CBS nominal de 2027 em diante com o seletor em "Oficial": a base oficial não publica
+     *                       alíquota de referência para esses anos e a calculadora exige uma informada (padrão 8.8,
+     *                       o exemplo do contrato da calculadora). Única fonte desse valor nas telas.
      */
-    public record CenarioCbs(java.math.BigDecimal aliquota, String rotulo) {
+    public record CenarioCbs(java.math.BigDecimal aliquota, String rotulo, java.math.BigDecimal nominalOficial) {
+        public CenarioCbs {
+            if (nominalOficial == null || nominalOficial.signum() <= 0) {
+                nominalOficial = new java.math.BigDecimal("8.8");
+            }
+        }
     }
 
     /**

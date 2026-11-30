@@ -118,11 +118,17 @@
         const r = await Hub.api.get('/hub/projecao/' + encodeURIComponent(idImp));
         if (!r.ok) { gravarSessao(CHAVE_IMPORTACAO, null); return; }
         if (revisao.innerHTML) return; // um envio novo já começou
-        mostrarRevisao(revisao, resultado, r.data, true);
+        await mostrarRevisao(revisao, resultado, r.data, true);
         const idRes = lerSessao(CHAVE_RESULTADO);
         if (idRes) {
           const rr = await Hub.api.get('/hub/projecao/resultado/' + encodeURIComponent(idRes));
-          if (rr.ok) mostrarResultado(resultado, rr.data); else gravarSessao(CHAVE_RESULTADO, null);
+          if (!rr.ok) { gravarSessao(CHAVE_RESULTADO, null); return; }
+          // só o cenário do seletor CBS do topo; se a projeção guardada era de outro, recalcula com o atual
+          const esperado = Hub.cenarioCbs.ativo() ? 'TCU' : 'TESTE';
+          rr.data.cenarios = (rr.data.cenarios || []).filter((c) => c.id === esperado);
+          const btn = revisao.querySelector('[data-calc]');
+          if (rr.data.cenarios.length) mostrarResultado(resultado, rr.data);
+          else if (btn && !btn.disabled) btn.click();
         }
       })();
     }
@@ -210,37 +216,36 @@
       b.onclick = () => { alvo.querySelector('[data-est-valor]').value = fmt.valor(d.estoques[Number(b.dataset.estSug)].valor); };
     });
 
-    // cenários: alíquota de teste (2026) e o do servidor (TCU 11,3% em 2027), com alíquotas editáveis
+    // cenário: o do seletor CBS do topo (única fonte) – Oficial = alíquotas de teste de 2026 da calculadora;
+    // cenário (ex.: TCU) = CBS dele em 2027. As alíquotas vêm do servidor e não são editáveis aqui.
     const rc = await Hub.api.get('/hub/projecao/cenarios');
+    await Hub.cenarioCbs.pronto;
     const caixaCen = alvo.querySelector('[data-cenarios]');
     const cenarios = rc.ok ? rc.data : [];
-    caixaCen.innerHTML = cenarios.map((c, i) => `<div class="proj-cenario" data-cen="${i}">
-        <label class="check"><input type="checkbox" data-cen-usar checked> <strong>${esc(c.rotulo)}</strong></label>
-        ${c.ano >= 2027 ? `<div class="grade g4 u-mt-8">
-          ${comp.campo('CBS (%)', `<input data-cen-cbs value="${valorCampo(c.cbs)}">`)}
-          ${comp.campo('IBS estadual (%)', `<input data-cen-ibsuf value="${valorCampo(c.ibsUf)}">`)}
-          ${comp.campo('IBS municipal (%)', `<input data-cen-ibsmun value="${valorCampo(c.ibsMun)}">`)}
-          ${comp.campo('Ano', `<input data-cen-ano value="${c.ano}" inputmode="numeric">`)}</div>`
-          : '<p class="sutil u-m-6-0">Data de 2026: a calculadora aplica as alíquotas de teste da base oficial. Valores informativos (não aumentam a carga em 2026).</p>'}
-      </div>`).join('') || Hub.problema(rc, 'Cenários indisponíveis');
-
-    // o botão diz o que será calculado: o cenário marcado, ou quantos (desabilitado sem nenhum)
     const btnCalc = alvo.querySelector('[data-calc]');
-    const nomeCurto = (c) => (c.id === 'TCU' ? 'o cenário TCU' : c.ano < 2027 ? 'a alíquota de teste' : `o cenário ${c.rotulo}`);
-    const rotularBotao = () => {
-      const marcados = [...caixaCen.querySelectorAll('[data-cen]')].filter((b) => b.querySelector('[data-cen-usar]').checked)
-        .map((b) => cenarios[Number(b.dataset.cen)]);
-      btnCalc.disabled = !marcados.length;
-      btnCalc.textContent = !marcados.length ? 'Marque um cenário para calcular'
-        : marcados.length === 1 ? `Calcular ${nomeCurto(marcados[0])} na calculadora oficial`
-          : `Calcular os ${marcados.length} cenários na calculadora oficial`;
+    const doSeletor = () => (Hub.cenarioCbs.ativo() && cenarios.find((c) => c.id === 'TCU')) || cenarios.find((c) => c.id === 'TESTE') || null;
+    const desenharCenario = () => {
+      const c = doSeletor();
+      if (!c) { caixaCen.innerHTML = Hub.problema(rc, 'Cenários indisponíveis'); btnCalc.disabled = true; return; }
+      caixaCen.innerHTML = `<div class="proj-cenario" data-cen-id="${esc(c.id)}"><strong>${esc(c.rotulo)}</strong>
+        ${c.ano >= 2027
+          ? `<p class="sutil u-m-6-0">Ano ${c.ano} · CBS ${fmt.pct(c.cbs)} · IBS estadual ${fmt.pct(c.ibsUf)} · IBS municipal ${fmt.pct(c.ibsMun)}
+              (IBS de 2027 da LC 214/2025). PIS e Cofins deixam de existir; a carga compara CBS + IBS + ICMS com a atual.</p>`
+          : '<p class="sutil u-m-6-0">Data de 2026: a calculadora aplica as alíquotas de teste da base oficial. Valores informativos (não aumentam a carga em 2026).</p>'}
+        <p class="sutil u-m-6-0">Para trocar, use o seletor <strong>CBS</strong> no topo da página: ele vale para todo o hub.</p></div>`;
+      btnCalc.disabled = false;
+      btnCalc.textContent = c.id === 'TCU' ? `Calcular o ${c.rotulo.replace(/\s*\(.*$/, '')} na calculadora oficial` : 'Calcular com a alíquota oficial';
     };
-    caixaCen.querySelectorAll('[data-cen-usar]').forEach((c) => c.addEventListener('change', rotularBotao));
-    if (cenarios.length) rotularBotao();
+    desenharCenario();
+    // trocou o seletor do topo: mostra o novo cenário e, com um resultado na tela, recalcula
+    Hub.cenarioCbs.aoMudar(caixaCen, () => {
+      desenharCenario();
+      if (resultado.innerHTML && !btnCalc.disabled) btnCalc.click();
+    });
 
     alvo.querySelector('[data-calc]').onclick = async (e) => {
       const btn = e.currentTarget;
-      const p = parametros(alvo, d, cenarios, loc);
+      const p = parametros(alvo, d, doSeletor(), loc);
       if (!p) return;
       const st = alvo.querySelector('[data-st-calc]');
       const barra = alvo.querySelector('[data-barra-calc]');
@@ -264,7 +269,7 @@
   }
 
   /** Lê a revisão; null (com aviso) se algo estiver inválido. */
-  function parametros(alvo, d, cenarios, loc) {
+  function parametros(alvo, d, cenario, loc) {
     const num = (sel) => { const i = alvo.querySelector(sel); return i ? Hub.numero(i.value) : null; };
     const l = loc.valor();
     if (!l.municipio) { Hub.toast('Selecione o município da empresa.', 'erro'); return null; }
@@ -282,24 +287,11 @@
       despesas.push({ conta: Number(tr.dataset.conta), cClassTrib: cct, modelo: Number(tr.querySelector('[data-mod]').value) });
     });
     if (invalida) { Hub.toast(`cClassTrib inválido numa despesa marcada: ${invalida} (use 6 dígitos).`, 'erro'); return null; }
-    const escolhidos = [];
-    alvo.querySelectorAll('[data-cen]').forEach((box) => {
-      if (!box.querySelector('[data-cen-usar]').checked) return;
-      const c = Object.assign({}, cenarios[Number(box.dataset.cen)]);
-      if (c.ano >= 2027) {
-        const v = (s) => Hub.numero(box.querySelector(s).value);
-        c.cbs = v('[data-cen-cbs]');
-        c.ibsUf = v('[data-cen-ibsuf]');
-        c.ibsMun = v('[data-cen-ibsmun]');
-        c.ano = Number(box.querySelector('[data-cen-ano]').value) || 2027;
-        c.rotulo = c.rotulo.replace(/\(\d{4}: CBS [\d,]+% e IBS [\d,]+%\)/, `(${c.ano}: CBS ${fmt.num(c.cbs)}% e IBS ${fmt.num((c.ibsUf || 0) + (c.ibsMun || 0))}%)`);
-      }
-      escolhidos.push(c);
-    });
-    if (!escolhidos.length) { Hub.toast('Escolha ao menos um cenário.', 'erro'); return null; }
+    // um cenário só, o do seletor CBS do topo (o servidor usa as alíquotas configuradas para esse id)
+    if (!cenario) { Hub.toast('Cenário de CBS indisponível.', 'erro'); return null; }
     const valorEst = num('[data-est-valor]');
     return {
-      cenarios: escolhidos,
+      cenarios: [cenario],
       ajusteVendas: num('[data-aj-vendas]'),
       ajusteCompras: num('[data-aj-compras]'),
       despesas,

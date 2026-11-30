@@ -34,8 +34,11 @@
         dica: 'XML de NF-e, NFC-e ou NFS-e (padrão nacional), ou ZIP com vários XMLs.',
         msgProcessando: 'Arquivos enviados. Recalculando os documentos na calculadora oficial...',
         mostrar(res, d) {
+          // trocou o seletor CBS do topo: a mesma auditoria é redesenhada (com ou sem a CBS do cenário)
+          Hub.cenarioCbs.aoMudar(res, () => this.mostrar(res, d));
           const t = d.totais || {};
-          const cen = d.cenarioCbs; // CBS com a alíquota do cenário (ex.: TCU 11,3%), lado a lado com a oficial
+          // CBS com a alíquota do cenário (ex.: TCU 11,3%), lado a lado com a oficial – só com o seletor do topo no cenário
+          const cen = Hub.cenarioCbs.ativo() ? d.cenarioCbs : null;
           // alíquota oficial que gerou a CBS calculada (a mais frequente entre os itens auditados)
           const freq = {};
           (d.linhas || []).forEach((l) => { if (l.calcPCBS !== null && l.calcPCBS !== undefined) freq[l.calcPCBS] = (freq[l.calcPCBS] || 0) + 1; });
@@ -91,7 +94,7 @@
                 ${l.memoriaCalculo ? `<div class="memoria">${esc(l.memoriaCalculo)}</div>` : ''}</div></div>`,
           });
           Hub.contadoresStatus(res.querySelector('[data-cont]'), d.contagemStatus, ROTULOS, tab);
-          res.querySelector('[data-xlsx]').onclick = () => Hub.baixarUrl(`/hub/lote/auditoria/${d.id}/excel`, 'auditoria.xlsx');
+          res.querySelector('[data-xlsx]').onclick = () => Hub.baixarUrl(`/hub/lote/auditoria/${d.id}/excel?cenarioCbs=${!!cen}`, 'auditoria.xlsx');
           Hub.vendasPorNcm(res, d.vendasPorNcm);
         },
       });

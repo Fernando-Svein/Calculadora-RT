@@ -99,16 +99,28 @@ public class ProjecaoService {
         this.props = props;
     }
 
-    /** Cenários oferecidos na tela: alíquota de teste (2026) e o do application.yml (ex.: TCU 11,3% em 2027). */
+    /**
+     * Cenários da projeção, um para cada posição do seletor de CBS do topo (única fonte da alíquota):
+     * "Oficial" = TESTE (2026, alíquotas de teste da própria calculadora); cenário = TCU (2027, CBS do
+     * hub.cenario-cbs como nominal e IBS de 0,05% + 0,05%, as alíquotas de 2027 da LC 214/2025). Sem o cenário
+     * configurado, só o oficial.
+     */
     public List<CenarioPedido> cenariosPadrao() {
         List<CenarioPedido> l = new ArrayList<>();
-        l.add(new CenarioPedido("TESTE", "Alíquota de teste (oficial 2026: CBS 0,9% e IBS 0,1%)", 2026, null, null, null));
-        BigDecimal tcu = props.cenarioCbs() != null && props.cenarioCbs().aliquota() != null ? props.cenarioCbs().aliquota()
-                : new BigDecimal("11.3");
-        String rot = props.cenarioCbs() != null && props.cenarioCbs().rotulo() != null ? props.cenarioCbs().rotulo() : "Cenário TCU";
-        l.add(new CenarioPedido("TCU", rot + " (2027: CBS " + tcu.stripTrailingZeros().toPlainString().replace('.', ',')
-                + "% e IBS 0,1%)", 2027, tcu, new BigDecimal("0.05"), new BigDecimal("0.05")));
+        l.add(new CenarioPedido("TESTE", "Alíquota oficial (teste de 2026, da calculadora da Receita)", 2026, null, null, null));
+        if (props.cenarioCbs() != null && props.cenarioCbs().aliquota() != null && props.cenarioCbs().aliquota().signum() > 0) {
+            BigDecimal tcu = props.cenarioCbs().aliquota();
+            String rot = props.cenarioCbs().rotulo() != null ? props.cenarioCbs().rotulo() : "Cenário da CBS";
+            l.add(new CenarioPedido("TCU", rot + " (2027: CBS " + tcu.stripTrailingZeros().toPlainString().replace('.', ',')
+                    + "% e IBS 0,1%)", 2027, tcu, new BigDecimal("0.05"), new BigDecimal("0.05")));
+        }
         return l;
+    }
+
+    /** Cenário pedido pela tela trocado pelo configurado de mesmo id: as alíquotas vêm só do servidor (seletor do topo). */
+    private CenarioPedido configurado(CenarioPedido pedido) {
+        return cenariosPadrao().stream().filter(c -> c.id().equals(pedido.id())).findFirst()
+                .orElseThrow(() -> new ErroNegocio("Cenário de CBS indisponível: " + pedido.id() + ". Escolha o cenário no seletor CBS do topo."));
     }
 
     public ResultadoProjecao calcular(DadosProjecao d, Parametros p, Andamento andamento) {
@@ -164,8 +176,9 @@ public class ProjecaoService {
 
         int etapas = p.cenarios().size();
         int n = 0;
-        for (CenarioPedido cp : p.cenarios()) {
+        for (CenarioPedido pedido : p.cenarios()) {
             n++;
+            CenarioPedido cp = configurado(pedido);
             validar(cp);
             if (andamento != null) {
                 andamento.etapa("Cenário " + n + " de " + etapas + ": calculando na calculadora oficial", 0);

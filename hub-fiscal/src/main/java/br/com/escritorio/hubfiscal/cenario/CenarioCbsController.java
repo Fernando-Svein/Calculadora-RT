@@ -32,6 +32,7 @@ public class CenarioCbsController {
     public Map<String, Object> configuracao() {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("disponivel", cenario.disponivel());
+        m.put("nominalOficial", cenario.nominalOficial());
         if (cenario.disponivel()) {
             m.put("aliquota", cenario.configuracao().aliquota());
             m.put("rotulo", cenario.configuracao().rotulo());

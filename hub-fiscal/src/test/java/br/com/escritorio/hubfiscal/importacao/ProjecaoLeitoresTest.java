@@ -55,6 +55,39 @@ class ProjecaoLeitoresTest {
     }
 
     @Test
+    void icmsComDebitoEspecialStEDifal() {
+        String sped = String.join("\n",
+                "|0000|019|0|01062026|30062026|EMPRESA TESTE|11222333000181||PA|123|1501402|||A|1|",
+                // como no SPED real: a recolher 688.796,16 + débito especial 36.863,75 (= E116 de 725.659,91)
+                "|E100|01062026|30062026|",
+                "|E110|869734,62|0,00|0,00|0,00|180938,46|0,00|0,00|0,00|0,00|688796,16|0,00|688796,16|0,00|36863,75|",
+                "|E200|PA|01062026|30062026|",
+                "|E210|1|0|0|0|0|0|1000,00|0|0|1000,00|0|1000,00|0|50,00|",
+                "|E300|AM|01062026|30062026|",
+                "|E310|1|0,00|198,47|0,00|0,00|0,00|198,47|0,00|198,47|0,00|0,00|0,00|10,00|0,00|0,00|0,00|10,00|0,00|10,00|0,00|0,00|",
+                "|9999|8|");
+        SpedProjecaoParser.Apuracao a = SpedProjecaoParser.ler(sped.getBytes(StandardCharsets.ISO_8859_1), x -> { })
+                .apuracoes().get(YearMonth.of(2026, 6));
+        assertEquals(0, new BigDecimal("725659.91").compareTo(a.icmsProprio), "a recolher + débitos especiais");
+        assertEquals(0, new BigDecimal("1050.00").compareTo(a.icmsSt));
+        assertEquals(0, new BigDecimal("208.47").compareTo(a.icmsDifal), "DIFAL + FCP");
+        assertEquals(0, new BigDecimal("726918.38").compareTo(a.icms));
+        assertNull(a.icmsSaldoCredor);
+
+        String credor = String.join("\n",
+                "|0000|019|0|01092025|30092025|EMPRESA TESTE|11222333000181||PA|123|1501402|||A|1|",
+                "|E110|617,31|0|0|0|61713,18|0|0|0|876020,31|0|0|0|937116,18|0|",
+                "|9999|3|");
+        SpedProjecaoParser.Apuracao b = SpedProjecaoParser.ler(credor.getBytes(StandardCharsets.ISO_8859_1), x -> { })
+                .apuracoes().get(YearMonth.of(2025, 9));
+        assertEquals(0, BigDecimal.ZERO.compareTo(b.icms), "saldo credor: nada a recolher");
+        assertEquals(0, new BigDecimal("937116.18").compareTo(b.icmsSaldoCredor));
+        assertEquals(0, new BigDecimal("617.31").compareTo(b.icmsDebitos));
+        assertEquals(0, new BigDecimal("61713.18").compareTo(b.icmsCreditos));
+        assertEquals(0, new BigDecimal("876020.31").compareTo(b.icmsSaldoAnterior));
+    }
+
+    @Test
     void efdContribuicoesApuracaoERegime() {
         String sped = String.join("\n",
                 "|0000|006|0|||01022026|28022026|EMPRESA TESTE|11222333000181|SP|3550308||00|0|",

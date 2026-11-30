@@ -37,9 +37,36 @@ public final class SpedProjecaoParser {
     public static final class Apuracao {
         public BigDecimal pis;
         public BigDecimal cofins;
+        /** ICMS a recolher do mês: próprio + ST + DIFAL/FCP (soma dos campos abaixo). */
         public BigDecimal icms;
+        /** E110: ICMS a recolher (VL_ICMS_RECOLHER) + débitos especiais (DEB_ESP). */
+        public BigDecimal icmsProprio;
+        /** E210: ICMS-ST a recolher (VL_ICMS_RECOL_ST) + débitos especiais (DEB_ESP_ST). */
+        public BigDecimal icmsSt;
+        /** E310: DIFAL e FCP a recolher (VL_RECOL_DIFAL, DEB_ESP_DIFAL, VL_RECOL_FCP, DEB_ESP_FCP). */
+        public BigDecimal icmsDifal;
+        /** E110: saldo credor a transportar (VL_SLD_CREDOR_TRANSPORTAR): explica um ICMS próprio zerado. */
+        public BigDecimal icmsSaldoCredor;
+        /** E110: débitos (VL_TOT_DEBITOS + ajustes e estornos de crédito), para explicar o valor a recolher. */
+        public BigDecimal icmsDebitos;
+        /** E110: créditos (VL_TOT_CREDITOS + ajustes, como antecipações, e estornos de débito). */
+        public BigDecimal icmsCreditos;
+        /** E110: saldo credor do período anterior (VL_SLD_CREDOR_ANT). */
+        public BigDecimal icmsSaldoAnterior;
         /** Receita bruta da EFD Contribuições (M210), para a conciliação com as vendas. */
         public BigDecimal receitaBruta;
+
+        /** Soma uma parcela do ICMS (vários E110/E210/E310 no mesmo arquivo somam). */
+        void somarIcms(String parte, BigDecimal v) {
+            BigDecimal x = Valores.zeroSeNulo(v);
+            switch (parte) {
+                case "proprio" -> icmsProprio = Valores.zeroSeNulo(icmsProprio).add(x);
+                case "st" -> icmsSt = Valores.zeroSeNulo(icmsSt).add(x);
+                case "difal" -> icmsDifal = Valores.zeroSeNulo(icmsDifal).add(x);
+                default -> throw new IllegalArgumentException(parte);
+            }
+            icms = Valores.zeroSeNulo(icms).add(x);
+        }
     }
 
     /** Inventário (H005): data e valor total do estoque. */
@@ -59,7 +86,7 @@ public final class SpedProjecaoParser {
     }
 
     private static final Set<String> USADOS = Set.of("0000", "0110", "0200", "C100", "C170", "C190", "C400", "C405",
-            "C490", "C500", "C590", "C800", "C850", "D100", "D190", "D500", "D590", "A100", "A170", "E110", "H005",
+            "C490", "C500", "C590", "C800", "C850", "D100", "D190", "D500", "D590", "A100", "A170", "E110", "E210", "E310", "H005",
             "M200", "M210", "M600", "9999");
 
     /** COD_SIT de documento cancelado, denegado ou inutilizado: fora do movimento. */
@@ -243,9 +270,37 @@ public final class SpedProjecaoParser {
                             doc.resumo.add(lancamento(doc, SpedParser.campo(f, 3), null, c, reg, null));
                         }
                     }
+                    // |E110|VL_TOT_DEBITOS|...|VL_SLD_APURADO(11)|VL_TOT_DED|VL_ICMS_RECOLHER(13)|VL_SLD_CREDOR_TRANSPORTAR(14)|DEB_ESP(15)|
                     case "E110" -> {
                         if (mesArquivo != null) {
-                            apuracoes.computeIfAbsent(mesArquivo, k -> new Apuracao()).icms = dec(f, 13, foraDoLeiaute);
+                            Apuracao a = apuracoes.computeIfAbsent(mesArquivo, k -> new Apuracao());
+                            a.somarIcms("proprio", Valores.zeroSeNulo(dec(f, 13, foraDoLeiaute))
+                                    .add(Valores.zeroSeNulo(dec(f, 15, foraDoLeiaute))));
+                            a.icmsDebitos = Valores.zeroSeNulo(a.icmsDebitos).add(somar(f, foraDoLeiaute, 2, 3, 4, 5));
+                            a.icmsCreditos = Valores.zeroSeNulo(a.icmsCreditos).add(somar(f, foraDoLeiaute, 6, 7, 8, 9));
+                            a.icmsSaldoAnterior = Valores.zeroSeNulo(a.icmsSaldoAnterior).add(somar(f, foraDoLeiaute, 10));
+                            BigDecimal credor = dec(f, 14, foraDoLeiaute);
+                            if (credor != null && credor.signum() > 0) {
+                                a.icmsSaldoCredor = Valores.zeroSeNulo(a.icmsSaldoCredor).add(credor);
+                            }
+                        }
+                    }
+                    // |E210|IND_MOV_ST|...|VL_ICMS_RECOL_ST(13)|VL_SLD_CRED_ST_TRANSPORTAR(14)|DEB_ESP_ST(15)|
+                    case "E210" -> {
+                        if (mesArquivo != null) {
+                            BigDecimal v = Valores.zeroSeNulo(dec(f, 13, foraDoLeiaute)).add(Valores.zeroSeNulo(dec(f, 15, foraDoLeiaute)));
+                            if (v.signum() != 0) {
+                                apuracoes.computeIfAbsent(mesArquivo, k -> new Apuracao()).somarIcms("st", v);
+                            }
+                        }
+                    }
+                    // |E310|IND_MOV|...|VL_RECOL_DIFAL(10)|VL_SLD_CRED_TRANSP(11)|DEB_ESP_DIFAL(12)|...|VL_RECOL_FCP(20)|...|DEB_ESP_FCP(22)|
+                    case "E310" -> {
+                        if (mesArquivo != null) {
+                            BigDecimal v = somar(f, foraDoLeiaute, 10, 12, 20, 22);
+                            if (v.signum() != 0) {
+                                apuracoes.computeIfAbsent(mesArquivo, k -> new Apuracao()).somarIcms("difal", v);
+                            }
                         }
                     }
                     case "H005" -> {
@@ -350,6 +405,14 @@ public final class SpedProjecaoParser {
 
     private static BigDecimal dec(String[] f, int i, int[] foraDoLeiaute) {
         return SpedParser.decimalSped(SpedParser.campo(f, i), foraDoLeiaute);
+    }
+
+    private static BigDecimal somar(String[] f, int[] foraDoLeiaute, int... campos) {
+        BigDecimal v = BigDecimal.ZERO;
+        for (int i : campos) {
+            v = v.add(Valores.zeroSeNulo(dec(f, i, foraDoLeiaute)));
+        }
+        return v;
     }
 
     private static void poe(Map<String, BigDecimal> c, String chave, BigDecimal v) {

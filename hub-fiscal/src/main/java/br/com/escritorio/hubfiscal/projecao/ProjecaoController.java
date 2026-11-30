@@ -110,8 +110,9 @@ public class ProjecaoController {
     }
 
     @GetMapping("/resultado/{id}/excel")
-    public ResponseEntity<byte[]> excel(@PathVariable String id, @AuthenticationPrincipal UsuarioSessao usuario) {
-        ResultadoProjecao r = store.obter(id, ResultadoProjecao.class, usuario.id());
+    public ResponseEntity<byte[]> excel(@PathVariable String id, @RequestParam(required = false) String cenario,
+            @AuthenticationPrincipal UsuarioSessao usuario) {
+        ResultadoProjecao r = store.obter(id, ResultadoProjecao.class, usuario.id()).apenas(cenario);
         return arquivo(ProjecaoExcel.gerar(r), XLSX, "projecao-ibs-cbs", ".xlsx");
     }
 
@@ -119,7 +120,7 @@ public class ProjecaoController {
     @GetMapping("/resultado/{id}/pdf")
     public ResponseEntity<byte[]> pdf(@PathVariable String id, @RequestParam(required = false) String cenario,
             @AuthenticationPrincipal UsuarioSessao usuario) {
-        ResultadoProjecao r = store.obter(id, ResultadoProjecao.class, usuario.id());
+        ResultadoProjecao r = store.obter(id, ResultadoProjecao.class, usuario.id()).apenas(cenario);
         byte[] logo = null;
         try {
             if (Files.isRegularFile(arquivoLogo)) {
@@ -191,6 +192,13 @@ public class ProjecaoController {
             x.put("pis", a == null ? null : a.pis);
             x.put("cofins", a == null ? null : a.cofins);
             x.put("icms", a == null ? null : a.icms);
+            x.put("icmsProprio", a == null ? null : a.icmsProprio);
+            x.put("icmsSt", a == null ? null : a.icmsSt);
+            x.put("icmsDifal", a == null ? null : a.icmsDifal);
+            x.put("icmsSaldoCredor", a == null ? null : a.icmsSaldoCredor);
+            x.put("icmsDebitos", a == null ? null : a.icmsDebitos);
+            x.put("icmsCreditos", a == null ? null : a.icmsCreditos);
+            x.put("icmsSaldoAnterior", a == null ? null : a.icmsSaldoAnterior);
             x.put("receitaBruta", a == null ? null : a.receitaBruta);
             meses.add(x);
         }

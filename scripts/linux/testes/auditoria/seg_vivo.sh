@@ -39,7 +39,7 @@ X3=$(awk '$6=="XSRF-TOKEN"{print $7}' "$T/c3")
 curl -s -b "$T/c3" -H "X-XSRF-TOKEN: $X3" -F "arquivos=@$T/g.bin;filename=g.xml" "$B/hub/lote/classificacao" -w " -> %{http_code}\n" | head -c 300; echo
 echo "== 15b. Logo: SVG e arquivo falso"
 printf '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' > "$T/l.svg"
-curl -s -b "$T/c3" -H "X-XSRF-TOKEN: $X3" -F "arquivo=@$T/l.svg;type=image/png;filename=l.png" "$B/marca/logo" -w " -> %{http_code}\n" | head -c 300; echo
+curl -s -b "$T/c3" -H "X-XSRF-TOKEN: $X3" -F "arquivo=@$T/l.svg;type=image/png;filename=l.png" "$B/admin/marca/logo" -w " -> %{http_code}\n" | head -c 300; echo
 echo "== Endpoints públicos sem login"
 for p in /saude /auth/estado /marca /marca/logo /hub/status /hub/empresas /admin/usuarios /proxy/rg/calculadora/dados-abertos/versao /actuator /actuator/health /h2-console /swagger-ui.html /v3/api-docs; do
   printf "%-45s %s\n" "$p" "$(curl -s -o /dev/null -w '%{http_code}' "$B$p")"

@@ -28,7 +28,7 @@ usuário, no canto superior direito), o administrador cadastra a equipe:
   de vários computadores bloqueiam a conta; 20 erros do mesmo computador bloqueiam esse computador; reativar o usuário ou redefinir
   a senha desbloqueia; trocar a senha encerra as outras sessões do usuário;
 - a sessão expira após 8 horas sem uso e, mesmo em uso contínuo, após 12 horas (`hub.sessao-maxima-horas`);
-- limites por usuário (`hub.limites`) para lotes, planilhas/PDFs e cálculos: ao passar, o hub responde "tente novamente em…";
+- limites por usuário (`hub.limites`) para lotes, planilhas/PDFs, cálculos e consultas de CNPJ: ao passar, o hub responde "tente novamente em…";
 - alertas de segurança (bloqueios, limite de uso, erro interno) vão para o log com `[ALERTA]` e, se configurado
   `hub.alertas-url` (ntfy, Discord ou Slack), também para o celular;
 - `/saude` responde `{"status":"ok"}` sem login, para monitores de disponibilidade.
@@ -118,6 +118,8 @@ O resultado de cada verificação aparece em **Sistema → Situação do sistema
 **Processamento em lote (com planilha Excel)**
 - Classificar cadastro: SPED (EFD ICMS/IPI e EFD Contribuições), XML de NF-e/NFC-e/NFS-e ou ZIP. Sugere o cClassTrib, confere o usado nas notas e marca Divergente/Revisar/Sugerido/Conferido
 - Auditar XML: recalcula na calculadora oficial o IBS/CBS destacado e aponta divergências de base, alíquota, valor e classificação
+- Nos lotes, a mesma nota enviada mais de uma vez conta uma vez só, e notas com evento de cancelamento (XML `procEventoNFe` enviado junto) ficam fora das vendas e da auditoria
+- Validar XML no leiaute: nota inteira, grupo `NFe` ou só os grupos `IBSCBS` (o hub monta o formato que o validador oficial exige), contra os XSD das notas técnicas
 
 ## Estrutura
 

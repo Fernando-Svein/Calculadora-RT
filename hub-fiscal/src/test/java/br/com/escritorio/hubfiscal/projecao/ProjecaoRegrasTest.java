@@ -1,0 +1,66 @@
+package br.com.escritorio.hubfiscal.projecao;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.math.BigDecimal;
+import java.time.YearMonth;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+import br.com.escritorio.hubfiscal.importacao.ContaContabil;
+import br.com.escritorio.hubfiscal.importacao.LancamentoFiscal;
+import br.com.escritorio.hubfiscal.projecao.ClassificadorOperacao.Categoria;
+import br.com.escritorio.hubfiscal.projecao.ClassificadorOperacao.Natureza;
+import br.com.escritorio.hubfiscal.projecao.ClassificadorOperacao.Tipo;
+
+/** Regras da projeção que não dependem da calculadora: natureza pelo CFOP e rateio das despesas do balancete. */
+class ProjecaoRegrasTest {
+
+    private static Natureza nat(String cfop, boolean entrada, boolean doEmitente) {
+        return ClassificadorOperacao.classificar(new LancamentoFiscal(null, YearMonth.of(2026, 1), entrada, cfop, doEmitente, 55,
+                null, null, null, null, Map.of("vProd", BigDecimal.TEN), "C190", false, null));
+    }
+
+    @Test
+    void naturezaPeloCfopDaEmpresa() {
+        assertEquals(Tipo.VENDA, nat("5102", false, false).tipo());
+        assertEquals(new Natureza(Tipo.VENDA, Categoria.ATIVO), nat("5551", false, false), "venda de ativo também tem IBS/CBS");
+        assertEquals(Tipo.DEVOLUCAO_VENDA, nat("1202", true, false).tipo());
+        assertEquals(new Natureza(Tipo.COMPRA, Categoria.USO_CONSUMO), nat("1556", true, false), "1.556 é compra");
+        assertEquals(Tipo.DEVOLUCAO_COMPRA, nat("5556", false, false).tipo(), "5.556 é devolução da compra");
+        assertEquals(new Natureza(Tipo.COMPRA, Categoria.ENERGIA), nat("1253", true, false));
+        assertEquals(new Natureza(Tipo.COMPRA, Categoria.TRANSPORTE), nat("2353", true, false));
+        assertEquals(new Natureza(Tipo.COMPRA, Categoria.IMPORTACAO), nat("3102", true, false));
+        assertEquals(Tipo.FORA, nat("5910", false, false).tipo(), "bonificação fora");
+        assertEquals(Tipo.FORA, nat("1949", true, false).tipo(), "outras entradas fora");
+    }
+
+    @Test
+    void naturezaPeloCfopDoEmitenteNoXmlDeTerceiro() {
+        assertEquals(new Natureza(Tipo.COMPRA, Categoria.MERCADORIA), nat("6102", true, true), "venda do fornecedor é compra");
+        assertEquals(Tipo.DEVOLUCAO_VENDA, nat("5202", true, true).tipo(), "devolução emitida pelo cliente");
+        assertEquals(Tipo.FORA, nat("5915", true, true).tipo(), "remessa do fornecedor fora");
+    }
+
+    @Test
+    void servicoSemCfopPeloSentido() {
+        assertEquals(new Natureza(Tipo.COMPRA, Categoria.SERVICO), nat(null, true, false));
+        assertEquals(new Natureza(Tipo.VENDA, Categoria.SERVICO), nat(null, false, false));
+    }
+
+    @Test
+    void despesaRateadaQuandoOPeriodoNaoCoincide() {
+        ContaContabil c = new ContaContabil();
+        c.somar(YearMonth.of(2025, 12), new BigDecimal("900.00"));
+        List<YearMonth> origem = List.of(YearMonth.of(2026, 1), YearMonth.of(2026, 2), YearMonth.of(2026, 3));
+        Map<YearMonth, BigDecimal> v = ProjecaoService.valoresPorMes(c, origem);
+        assertEquals(3, v.size());
+        v.values().forEach(x -> assertEquals(0, new BigDecimal("300.00").compareTo(x)));
+        ContaContabil m = new ContaContabil();
+        m.somar(YearMonth.of(2025, 2), new BigDecimal("50.00"));
+        assertEquals(Map.of(YearMonth.of(2026, 2), new BigDecimal("50.00")), ProjecaoService.valoresPorMes(m, origem),
+                "mesmo mês do ano em outro ano: usa o valor do mês");
+    }
+}

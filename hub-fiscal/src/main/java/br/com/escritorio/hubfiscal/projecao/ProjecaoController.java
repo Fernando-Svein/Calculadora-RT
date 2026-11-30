@@ -1,0 +1,264 @@
+package br.com.escritorio.hubfiscal.projecao;
+
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import br.com.escritorio.hubfiscal.config.HubProperties;
+import br.com.escritorio.hubfiscal.importacao.CategoriaDespesa;
+import br.com.escritorio.hubfiscal.importacao.ContaContabil;
+import br.com.escritorio.hubfiscal.importacao.SpedProjecaoParser.Apuracao;
+import br.com.escritorio.hubfiscal.importacao.SpedProjecaoParser.Inventario;
+import br.com.escritorio.hubfiscal.infra.FilaLotes;
+import br.com.escritorio.hubfiscal.infra.ResultadoStore;
+import br.com.escritorio.hubfiscal.infra.Valores;
+import br.com.escritorio.hubfiscal.projecao.ClassificadorOperacao.Tipo;
+import br.com.escritorio.hubfiscal.projecao.DadosProjecao.Grupo;
+import br.com.escritorio.hubfiscal.projecao.DadosProjecao.Soma;
+import br.com.escritorio.hubfiscal.relatorio.EstudoPdf;
+import br.com.escritorio.hubfiscal.seguranca.UsuarioSessao;
+
+/**
+ * Projeção do IBS/CBS e estudo comparativo (Simulador Regime Regular → Projeção), em duas etapas: (1) importar os
+ * arquivos (SPED, XML, ZIP, ECD, ECF, PDF contábil), que devolve o resumo para o escritório revisar (apurações, contas
+ * de despesa, estoque); (2) calcular os cenários na calculadora oficial. Os dois passam pela fila dos lotes e podem
+ * ser acompanhados em {@code /hub/lote/andamento/{tarefa}}. Ferramenta exigida: Simulador Regime Regular.
+ */
+@RestController
+@RequestMapping("/hub/projecao")
+public class ProjecaoController {
+
+    private static final MediaType XLSX = MediaType
+            .parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+
+    private final ImportacaoProjecao importacao;
+    private final ProjecaoService projecao;
+    private final ResultadoStore store;
+    private final FilaLotes fila;
+    private final Path arquivoLogo;
+
+    public ProjecaoController(ImportacaoProjecao importacao, ProjecaoService projecao, ResultadoStore store, FilaLotes fila,
+            HubProperties props) {
+        this.importacao = importacao;
+        this.projecao = projecao;
+        this.store = store;
+        this.fila = fila;
+        this.arquivoLogo = Path.of(props.arquivoLogo());
+    }
+
+    /** Cenários oferecidos (alíquota de teste e o do application.yml, ex.: TCU 11,3%). */
+    @GetMapping("/cenarios")
+    public List<ProjecaoService.CenarioPedido> cenarios() {
+        return projecao.cenariosPadrao();
+    }
+
+    @PostMapping("/importar")
+    public Map<String, Object> importar(@RequestParam("arquivos") List<MultipartFile> arquivos,
+            @RequestParam(required = false) String tarefa, @AuthenticationPrincipal UsuarioSessao usuario) {
+        return fila.executar(usuario.id(), tarefa, andamento -> {
+            andamento.etapa("Lendo os arquivos", 0);
+            DadosProjecao d = importacao.importar(arquivos, andamento);
+            d.geradoEm = Valores.dataHoraGeracao();
+            d.id = store.guardar(d, usuario.id());
+            return resumo(d);
+        });
+    }
+
+    /** Resumo da importação (reabre a revisão sem reenviar os arquivos). */
+    @GetMapping("/{id}")
+    public Map<String, Object> importacao(@PathVariable String id, @AuthenticationPrincipal UsuarioSessao usuario) {
+        return resumo(store.obter(id, DadosProjecao.class, usuario.id()));
+    }
+
+    @PostMapping("/{id}/calcular")
+    public ResultadoProjecao calcular(@PathVariable String id, @RequestBody ProjecaoService.Parametros parametros,
+            @RequestParam(required = false) String tarefa, @AuthenticationPrincipal UsuarioSessao usuario) {
+        DadosProjecao d = store.obter(id, DadosProjecao.class, usuario.id());
+        return fila.executar(usuario.id(), tarefa, andamento -> {
+            ResultadoProjecao r = projecao.calcular(d, parametros, andamento);
+            r.id = store.guardar(r, usuario.id());
+            return r;
+        });
+    }
+
+    @GetMapping("/resultado/{id}")
+    public ResultadoProjecao resultado(@PathVariable String id, @AuthenticationPrincipal UsuarioSessao usuario) {
+        return store.obter(id, ResultadoProjecao.class, usuario.id());
+    }
+
+    @GetMapping("/resultado/{id}/excel")
+    public ResponseEntity<byte[]> excel(@PathVariable String id, @AuthenticationPrincipal UsuarioSessao usuario) {
+        ResultadoProjecao r = store.obter(id, ResultadoProjecao.class, usuario.id());
+        return arquivo(ProjecaoExcel.gerar(r), XLSX, "projecao-ibs-cbs", ".xlsx");
+    }
+
+    /** Estudo em PDF no formato de apresentação (uma seção por página). */
+    @GetMapping("/resultado/{id}/pdf")
+    public ResponseEntity<byte[]> pdf(@PathVariable String id, @RequestParam(required = false) String cenario,
+            @AuthenticationPrincipal UsuarioSessao usuario) {
+        ResultadoProjecao r = store.obter(id, ResultadoProjecao.class, usuario.id());
+        byte[] logo = null;
+        try {
+            if (Files.isRegularFile(arquivoLogo)) {
+                logo = Files.readAllBytes(arquivoLogo);
+            }
+        } catch (Exception e) {
+            // sem logo
+        }
+        return arquivo(EstudoPdf.gerar(r, cenario, logo, usuario.nome()), MediaType.APPLICATION_PDF, "estudo-reforma-tributaria", ".pdf");
+    }
+
+    private static ResponseEntity<byte[]> arquivo(byte[] bytes, MediaType tipo, String prefixo, String extensao) {
+        String nome = prefixo + "-" + LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE) + extensao;
+        HttpHeaders h = new HttpHeaders();
+        h.setContentType(tipo);
+        h.setContentDisposition(ContentDisposition.attachment().filename(nome, StandardCharsets.UTF_8).build());
+        return ResponseEntity.ok().headers(h).body(bytes);
+    }
+
+    // ------------------------------------------------------------------ resumo para a tela
+
+    static Map<String, Object> resumo(DadosProjecao d) {
+        Map<String, Object> r = new LinkedHashMap<>();
+        r.put("id", d.id);
+        r.put("geradoEm", d.geradoEm);
+        Map<String, Object> e = new LinkedHashMap<>();
+        e.put("cnpj", d.empresaCnpj);
+        e.put("nome", d.empresaNome);
+        e.put("uf", d.uf);
+        e.put("municipio", d.municipio);
+        r.put("empresa", e);
+        r.put("incidencia", d.incidencia);
+        r.put("documentosXml", d.documentosXml);
+        r.put("lancamentosSped", d.lancamentosSped);
+
+        List<Map<String, Object>> meses = new ArrayList<>();
+        for (YearMonth m : d.meses()) {
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("mes", m.toString());
+            BigDecimal[] v = new BigDecimal[6]; // vendas, devoluções de venda, compras, compras do Simples, devoluções de compra
+            java.util.Arrays.fill(v, BigDecimal.ZERO);
+            for (Map.Entry<Grupo, Soma> g : d.grupos.entrySet()) {
+                if (!g.getKey().mes().equals(m)) {
+                    continue;
+                }
+                BigDecimal valor = g.getValue().valorOperacao();
+                switch (g.getKey().tipo()) {
+                    case VENDA -> v[0] = v[0].add(valor);
+                    case DEVOLUCAO_VENDA -> v[1] = v[1].add(valor);
+                    case COMPRA -> {
+                        if (g.getKey().simples()) {
+                            v[3] = v[3].add(valor);
+                        } else {
+                            v[2] = v[2].add(valor);
+                        }
+                    }
+                    case DEVOLUCAO_COMPRA -> v[4] = v[4].add(valor);
+                    default -> {
+                        // não agregado
+                    }
+                }
+            }
+            x.put("vendas", v[0]);
+            x.put("devolucoesVenda", v[1]);
+            x.put("compras", v[2]);
+            x.put("comprasSimples", v[3]);
+            x.put("devolucoesCompra", v[4]);
+            Apuracao a = d.apuracoes.get(m);
+            x.put("pis", a == null ? null : a.pis);
+            x.put("cofins", a == null ? null : a.cofins);
+            x.put("icms", a == null ? null : a.icms);
+            x.put("receitaBruta", a == null ? null : a.receitaBruta);
+            meses.add(x);
+        }
+        r.put("meses", meses);
+        r.put("grupos", d.grupos.size());
+
+        // categorias que já vêm das notas (SPED/XML): marcar a conta do balancete contaria o crédito duas vezes
+        java.util.Set<ClassificadorOperacao.Categoria> nasNotas = java.util.EnumSet.noneOf(ClassificadorOperacao.Categoria.class);
+        d.grupos.keySet().stream().filter(g -> g.tipo() == Tipo.COMPRA && g.categoria() != null).forEach(g -> nasNotas.add(g.categoria()));
+        List<Map<String, Object>> contas = new ArrayList<>();
+        for (int i = 0; i < d.contas.size(); i++) {
+            ContaContabil c = d.contas.get(i);
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("indice", i);
+            x.put("codigo", c.codigo);
+            x.put("descricao", c.descricao);
+            x.put("tipo", c.tipo.name());
+            x.put("origem", c.origem);
+            x.put("sintetica", c.sintetica);
+            x.put("criterio", c.criterio);
+            x.put("total", c.tipo == ContaContabil.Tipo.ESTOQUE ? ultimoSaldo(c) : c.total());
+            CategoriaDespesa cat = c.tipo == ContaContabil.Tipo.DESPESA ? CategoriaDespesa.sugerir(c.descricao) : null;
+            ClassificadorOperacao.Categoria naNota = cat == null ? null : switch (cat) {
+                case ENERGIA -> ClassificadorOperacao.Categoria.ENERGIA;
+                case COMUNICACAO -> ClassificadorOperacao.Categoria.COMUNICACAO;
+                case FRETE -> ClassificadorOperacao.Categoria.TRANSPORTE;
+                case SERVICOS -> ClassificadorOperacao.Categoria.SERVICO;
+                case MATERIAIS -> ClassificadorOperacao.Categoria.USO_CONSUMO;
+                default -> null;
+            };
+            boolean duplicaria = naNota != null && nasNotas.contains(naNota);
+            x.put("categoria", cat == null ? null : cat.rotulo());
+            x.put("geraCredito", cat != null && cat.geraCredito() && !c.sintetica && !duplicaria);
+            x.put("modelo", cat == null ? 91 : cat.modelo());
+            String nota = cat == null ? null : cat.nota();
+            if (duplicaria) {
+                nota = "já há notas de " + naNota.rotulo().toLowerCase(java.util.Locale.ROOT) + " no SPED/XML enviado: marque só se "
+                        + "esta despesa não estiver nessas notas (senão o crédito conta duas vezes)" + (nota == null ? "" : "; " + nota);
+            }
+            if (c.sintetica) {
+                nota = "conta sintética (soma de outras do mesmo arquivo): marque as contas analíticas" + (nota == null ? "" : "; " + nota);
+            }
+            x.put("nota", nota);
+            contas.add(x);
+        }
+        r.put("contas", contas);
+
+        // estoque de abertura: inventário (H005) mais recente ou conta de estoque da contabilidade
+        List<Map<String, Object>> estoques = new ArrayList<>();
+        d.inventarios.stream().sorted(Comparator.comparing(Inventario::data, Comparator.nullsFirst(String::compareTo)).reversed())
+                .forEach(inv -> estoques.add(Map.of("origem", "Inventário do SPED (H005) de " + inv.data(), "valor", inv.valor())));
+        for (ContaContabil c : d.contas) {
+            if (c.tipo == ContaContabil.Tipo.ESTOQUE && !c.porMes.isEmpty()) {
+                YearMonth ultimo = c.porMes.keySet().stream().max(YearMonth::compareTo).orElseThrow();
+                estoques.add(Map.of("origem", "Conta " + (c.codigo == null ? "" : c.codigo + " ") + c.descricao + " em " + ultimo
+                        + " (" + c.origem + ")", "valor", c.porMes.get(ultimo).abs()));
+            }
+        }
+        r.put("estoques", estoques);
+        r.put("foraPorCfop", d.foraPorCfop);
+        r.put("arquivos", d.arquivos);
+        r.put("avisos", d.avisos);
+        long vendas = d.grupos.keySet().stream().filter(g -> g.tipo() == Tipo.VENDA).count();
+        r.put("temMovimento", vendas > 0);
+        return r;
+    }
+
+    private static BigDecimal ultimoSaldo(ContaContabil c) {
+        return c.porMes.entrySet().stream().max(Map.Entry.comparingByKey()).map(x -> x.getValue().abs()).orElse(BigDecimal.ZERO);
+    }
+}

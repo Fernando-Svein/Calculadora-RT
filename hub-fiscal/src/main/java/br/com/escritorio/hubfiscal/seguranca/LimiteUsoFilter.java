@@ -58,10 +58,12 @@ class LimiteUsoFilter extends OncePerRequestFilter {
     static Categoria categoria(String metodo, String caminho) {
         String c = caminho.toLowerCase(Locale.ROOT);
         if ("POST".equals(metodo) && (c.equals("/hub/lote/classificacao") || c.equals("/hub/lote/auditoria")
-                || c.equals("/hub/simulador/importar"))) {
+                || c.equals("/hub/simulador/importar") || c.equals("/hub/projecao/importar")
+                || c.startsWith("/hub/projecao/") && c.endsWith("/calcular"))) {
             return Categoria.LOTES;
         }
-        if (("GET".equals(metodo) && c.startsWith("/hub/lote/") && (c.endsWith("/excel") || c.endsWith("/parametrizacao")))
+        if (("GET".equals(metodo) && (c.startsWith("/hub/lote/") || c.startsWith("/hub/projecao/"))
+                && (c.endsWith("/excel") || c.endsWith("/parametrizacao") || c.endsWith("/pdf")))
                 || ("POST".equals(metodo) && (c.equals("/hub/excel") || c.equals("/hub/relatorio/pdf")))) {
             return Categoria.ARQUIVOS;
         }

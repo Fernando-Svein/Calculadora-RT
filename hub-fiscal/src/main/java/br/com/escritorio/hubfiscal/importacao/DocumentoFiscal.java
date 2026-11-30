@@ -27,6 +27,8 @@ public class DocumentoFiscal {
     public String emitenteOpSimpNac;
     public String destinatarioCnpj;
     public String destinatarioNome;
+    /** NF-e/NFC-e: tipo da nota do ponto de vista do emitente (tpNF: 0 entrada, 1 saída); null na NFS-e. */
+    public Integer tipoNota;
     /** Situação especial detectada (protocolo com cStat diferente de autorizado). */
     public String situacao;
 

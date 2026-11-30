@@ -29,12 +29,21 @@
     grupo: 'Calculadoras – Regime Regular',
     icone: '🧮',
     ordem: 1,
-    etiquetas: ['Regime Regular'],
-    descricao: 'Calcula CBS, IBS e Imposto Seletivo de uma operação com vários itens, com memória de cálculo, XML do grupo e exportação.',
-    render(el, params) {
-      el.innerHTML = comp.cabecalho('Simulador de operação – Regime Regular',
-        'Calcula CBS, IBS (estadual e municipal) e Imposto Seletivo item a item na calculadora oficial do Regime Geral. ' +
-        'Informe a base de cálculo ou os componentes da NF-e para que a calculadora monte a base.') +
+    etiquetas: ['Regime Regular', 'projeção', 'estudo comparativo', '2027', 'TCU', 'balancete', 'ECD', 'ECF'],
+    descricao: 'Calcula CBS, IBS e Imposto Seletivo de uma operação com vários itens, e projeta o IBS/CBS do movimento real (SPED, XML, balancete) em estudo comparativo com PDF.',
+    render(raiz, params) {
+      raiz.innerHTML = comp.cabecalho('Simulador Regime Regular',
+        'Simule uma operação na calculadora oficial do Regime Geral ou projete o IBS/CBS do movimento real da empresa ' +
+        '(entradas e saídas, apurações e balancete) e gere o estudo comparativo em PDF.') + '<div data-abas-rg></div>';
+      comp.abas(raiz.querySelector('[data-abas-rg]'), [
+        { id: 'operacao', titulo: 'Simular operação', render: (d) => this.simular(d, params) },
+        { id: 'projecao', titulo: 'Projeção e estudo comparativo', render: (d) => Hub.projecao.render(d) },
+      ], params.aba === 'projecao' ? 'projecao' : 'operacao');
+    },
+    /** Aba "Simular operação": uma operação com vários itens. */
+    simular(el, params) {
+      el.innerHTML = '<p class="sutil">Calcula CBS, IBS (estadual e municipal) e Imposto Seletivo item a item na calculadora oficial ' +
+        'do Regime Geral. Informe a base de cálculo ou os componentes da NF-e para que a calculadora monte a base.</p>' +
         `<div data-empresa></div>
         <div class="card">
           <div class="card-cab"><h3>Operação</h3><div class="acoes">

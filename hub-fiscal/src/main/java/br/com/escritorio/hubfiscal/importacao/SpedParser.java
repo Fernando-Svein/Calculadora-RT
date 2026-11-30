@@ -116,7 +116,7 @@ public final class SpedParser {
     }
 
     /** Pula o marcador de ordem de bytes (BOM) do UTF-8, se houver. */
-    private static InputStream semBom(InputStream in) throws IOException {
+    static InputStream semBom(InputStream in) throws IOException {
         BufferedInputStream b = new BufferedInputStream(in, 1 << 16);
         b.mark(3);
         byte[] c = b.readNBytes(3);
@@ -316,7 +316,7 @@ public final class SpedParser {
         return it;
     }
 
-    private static String campo(String[] f, int i) {
+    static String campo(String[] f, int i) {
         if (i >= f.length) {
             return null;
         }
@@ -360,7 +360,7 @@ public final class SpedParser {
     }
 
     /** ddMMaaaa → aaaa-MM-dd */
-    private static String dataSped(String s) {
+    static String dataSped(String s) {
         if (s == null || !s.matches("\\d{8}")) {
             return null;
         }

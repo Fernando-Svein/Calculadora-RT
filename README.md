@@ -111,6 +111,10 @@ O resultado de cada verificação aparece em **Sistema → Situação do sistema
   oficial e o hub recalcula só a CBS (alíquota do cenário × (1 − redução) × base), porque a calculadora não aceita outra
   alíquota antes de 2027 (erro REG-036). De 2027 em diante a alíquota vai preenchida no campo "CBS %" e quem calcula é a
   calculadora. O resultado mostra um aviso de simulação.
+- Em **2027 e 2028** a CBS do cenário vai reduzida em 0,1 ponto percentual (ADCT, art. 127, incluído pela EC 132/2023):
+  com o TCU, 11,2% de CBS + 0,1% de IBS (0,05% estadual + 0,05% municipal). Vale no simulador, no comparador, nas
+  alíquotas de referência e no cenário da projeção; em 2026 e de 2029 em diante, a alíquota cheia (11,3%).
+- O seletor é a única fonte da alíquota de CBS: nenhuma tela tem alíquota própria, e as telas abertas se recalculam ao trocar.
 - Não se aplica a: XML gerado (sempre com a alíquota legal), auditoria de notas (compara com a alíquota em vigor) e Simples
   Nacional (CBS dentro do DAS).
 - A alíquota e o nome ficam em `hub.cenario-cbs` no `application.yml`; apagando a linha `aliquota`, o seletor some.

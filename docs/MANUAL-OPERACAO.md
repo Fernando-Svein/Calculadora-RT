@@ -304,7 +304,8 @@ No computador de desenvolvimento (Windows, branch `main`):
 | `arquivo-logo` | `../dados/logo.png` | logo do escritório |
 | `consulta-cnpj-url` | BrasilAPI, minhareceita.org | serviços de consulta de CNPJ, em ordem (vírgula); `desativada` desliga |
 | `atualizacao-manual` | `auto` | botão "Atualizar agora"; `desativada` esconde |
-| `cenario-cbs.aliquota` / `rotulo` | `11.3` / `Cenário TCU` | cenário de CBS das simulações; apagar `aliquota` tira o seletor |
+| `cenario-cbs.aliquota` / `rotulo` | `11.3` / `Cenário TCU` | cenário de CBS de todo o hub (seletor do topo); em 2027 e 2028 o hub desconta 0,1 ponto (ADCT, art. 127: 11,2%); apagar `aliquota` tira o seletor |
+| `cenario-cbs.nominal-oficial` | `8.8` | CBS de 2027 em diante com o seletor em "Oficial" (a base oficial não publica alíquota para esses anos) |
 | `paralelismo` | 8 | chamadas simultâneas às calculadoras nos lotes |
 | `retencao-resultados-minutos` | 240 | quanto tempo um resultado de lote fica disponível para download |
 | `resultados-por-usuario` | 5 | resultados de lote guardados por usuário; o mais antigo sai antes da retenção |
@@ -382,6 +383,15 @@ Depois de alterar: `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh reiniciar`.
 | CSS do topo | pílula de datas estourava a largura em 1366 px | rótulos curtos até 1520 px | auditoria de telas |
 | Logo no cabeçalho | imagem saía do tamanho | altura fixa | auditoria de telas |
 | `cenario-cbs.js` | listeners acumulavam a cada tela | remove ao sair | auditoria de telas |
+| Projeção (importação) | ZIP de 3,9 MB com SPEDs de 290 MB esgotava a memória e derrubava o hub (os SPEDs e PDFs dos ZIPs ficavam inteiros na memória) | ZIP lido em fluxo; cada arquivo dele vai para um temporário em disco, apagado no fim | `ImportacaoProjecaoTest`, auditoria de 30/11 |
+| Projeção (importação) | o mesmo SPED duas vezes, ou original + retificadora, somava as vendas em dobro sem aviso | mesma escrituração (tipo, CNPJ e período) conta uma vez; a retificadora substitui a original | `ImportacaoProjecaoTest` |
+| Projeção (importação) | com SPEDs da matriz e da filial no mesmo mês, o ICMS de uma sobrescrevia o da outra | apurações somadas por estabelecimento | `ImportacaoProjecaoTest` |
+| Projeção (balancete em PDF) | PDF de 4 MB que descompactava em 1,5 GB de texto prendia uma vaga da fila por 2 minutos | até 300 páginas e 100 mil caracteres por página | `BalancetePdfLimiteTest` |
+| SPED (registro 0000) | CNPJ alfanumérico (julho de 2026 em diante) não reconhecido | aceita letras nas 12 primeiras posições | `ImportacaoProjecaoTest` |
+| Mensagens de erro | banco oficial ausente e arquivos ilegíveis mostravam caminhos do servidor ao usuário | caminho só no log | auditoria de 30/11 |
+| Projeção (cálculo) | UF não validada (a calculadora recusava os itens) | sigla de uma das 27 UFs e coerente com o município | auditoria de 30/11 |
+| Seletor CBS no celular | texto cortado ("Oficial (calculador…") | texto curto até 900 px ("Oficial", "TCU 11,3%") | auditoria de telas |
+| Cenário TCU 2027/2028 | CBS de 11,3% em 2027 e 2028, sem a redução de 0,1 ponto do ADCT, art. 127 | 11,2% nesses anos (decisão do escritório, 30/11) em todas as telas e na projeção | `ProjecaoRegrasTest`, telas |
 
 Rodadas anteriores (24–25/11): auditoria de segurança (CSP, proxy com caminho canônico, calculadoras só em
 127.0.0.1, sessão/CSRF), rótulos em linguagem de contador, acessibilidade (rótulos ligados aos campos).
@@ -401,7 +411,10 @@ Rodadas anteriores (24–25/11): auditoria de segurança (CSP, proxy com caminho
 | 26/11 | `a98c9a3` | importação XML/SPED no simulador, consulta de CNPJ, auditor 0,9% × 11,3%, "Atualizar agora", QA e desempenho |
 | 26/11 | `39b9130` | `atualizar-hub` com o script novo |
 | 26/11 | `163e6fe` | importação pergunta antes de cadastrar empresas, seleção múltipla com exclusão, CNPJ com serviço reserva |
-| 26/11 | (este) | vendas por NCM na classificação e na auditoria (tela e Excel); este manual |
+| 26/11 | `857bdab` | vendas por NCM na classificação e na auditoria (tela e Excel); este manual |
+| 29/11 | `ab653c3` … `45787ff` | 1ª auditoria completa: notas canceladas e repetidas, fila de lotes grandes, segurança, 5S |
+| 30/11 | `e495b85` … `db8e23d` | projeção do IBS/CBS e estudo comparativo em PDF; ICMS completo do SPED; envio de até 1000 arquivos; seletor CBS como fonte única |
+| 01/12 | `93dbd5a` … | 2ª auditoria: correções da projeção (memória, escrituração repetida, ICMS de filiais, PDF), CBS de 2027/2028 com a redução do ADCT |
 
 Destaques de uso:
 

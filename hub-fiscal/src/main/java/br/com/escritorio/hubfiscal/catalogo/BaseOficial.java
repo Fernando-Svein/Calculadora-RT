@@ -96,8 +96,10 @@ public class BaseOficial {
 
     private Connection conectar() throws SQLException {
         if (!disponivel()) {
-            throw new ErroNegocio("Banco oficial não encontrado em " + arquivo
-                    + ". Gere o banco com o Flyway no repositório calculadora-rtc-regime-regular.");
+            // o caminho vai só para o log: a mensagem chega a qualquer usuário logado
+            org.slf4j.LoggerFactory.getLogger(BaseOficial.class).error("Banco oficial não encontrado em {} (hub.banco-oficial)", arquivo);
+            throw new ErroNegocio("Banco oficial da calculadora não encontrado no servidor. Avise o administrador do hub "
+                    + "(ele deve gerar o banco com o Flyway no repositório calculadora-rtc-regime-regular).");
         }
         Properties p = new Properties();
         p.setProperty("open_mode", "1"); // SQLITE_OPEN_READONLY

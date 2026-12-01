@@ -33,6 +33,8 @@ public class CenarioCbsController {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("disponivel", cenario.disponivel());
         m.put("nominalOficial", cenario.nominalOficial());
+        // as telas descontam em 2027 e 2028 (ADCT, art. 127) a partir daqui, sem número próprio no JavaScript
+        m.put("reducao20272028", CenarioCbsService.REDUCAO_CBS_2027_2028);
         if (cenario.disponivel()) {
             m.put("aliquota", cenario.configuracao().aliquota());
             m.put("rotulo", cenario.configuracao().rotulo());

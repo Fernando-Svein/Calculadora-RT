@@ -55,9 +55,10 @@
 
       const loc = comp.seletorMunicipio(el.querySelector('[data-loc]'), { uf: 'SP', municipio: 3550308 });
       // CBS do seletor do topo (única fonte): vai como alíquota nominal, calculada pela própria calculadora
-      Hub.cenarioCbs.ligarCampoNominal(el.querySelector('[name=aCbs]'));
-      const selAtiv = el.querySelector('[name=cAtivSN]');
       const inpData = el.querySelector('[name=data]');
+      // (em 2027 e 2028 com a redução de 0,1 ponto do ADCT, art. 127: o campo acompanha a data)
+      Hub.cenarioCbs.ligarCampoNominal(el.querySelector('[name=aCbs]'), inpData);
+      const selAtiv = el.querySelector('[name=cAtivSN]');
       const selTipo = el.querySelector('[name=tipo]');
       const res = el.querySelector('[data-res]');
       let atividades = [];
@@ -163,7 +164,7 @@
         }
 
         // Cenário B – regime regular
-        const aliqNom = { cbs: Hub.cenarioCbs.aliquotaNominal(), ibsEstadual: numero(f.aIbsUf) || 0, ibsMunicipal: numero(f.aIbsMun) || 0 };
+        const aliqNom = { cbs: Hub.cenarioCbs.aliquotaNominal(f.data), ibsEstadual: numero(f.aIbsUf) || 0, ibsMunicipal: numero(f.aIbsMun) || 0 };
         const itemRg = { numero: 1, cst: (f.cClassTrib || '000001').substring(0, 3), cClassTrib: f.cClassTrib || '000001', baseCalculo: fat };
         if (nom) itemRg[nfse ? 'nbs' : 'ncm'] = nom;
         if (Number(f.data.substring(0, 4)) >= 2027) itemRg.aliquotasNominais = aliqNom;

@@ -131,8 +131,9 @@ alíquotas de referência, atividades do Simples, ferramentas da NFS-e, códigos
 bases de cálculo, pedágio, simulador Simples Nacional e comparador Simples × regime regular.
 
 **Cenário de CBS (seletor "CBS" no topo):** simulações com 11,3% (TCU) sem alterar o cálculo oficial. Em 2026 o hub recalcula só a CBS
-da resposta oficial; a partir de 2027 a alíquota vai como nominal para a calculadora. XML gerado e auditoria seguem a alíquota oficial.
-Configuração em `hub.cenario-cbs` no `application.yml`.
+da resposta oficial; a partir de 2027 a alíquota vai como nominal para a calculadora, com a redução de 0,1 ponto em 2027 e 2028
+(ADCT, art. 127): 11,2% de CBS + 0,1% de IBS nesses anos. O seletor é a única fonte da alíquota de CBS em todas as telas.
+XML gerado e auditoria seguem a alíquota oficial. Configuração em `hub.cenario-cbs` no `application.yml`.
 
 **Processamento em lote (com Excel):** classificar cadastro a partir de SPED/XML e auditar o IBS/CBS destacado nos XMLs.
 - Nos lotes, a mesma nota enviada mais de uma vez conta uma vez só, e notas com evento de cancelamento (XML `procEventoNFe`

@@ -21,12 +21,27 @@
     return !!config.disponivel && escolha.ler() === 'cenario';
   }
 
+  /** Ano de uma data AAAA-MM-DD (ou dhFatoGerador); null sem data. */
+  const anoDe = (data) => (data && /^\d{4}/.test(String(data)) ? Number(String(data).substring(0, 4)) : null);
+
   /**
-   * CBS nominal de 2027 em diante (a calculadora exige informada): a do cenário, ou com "Oficial" a configurada
-   * em hub.cenario-cbs.nominal-oficial (a base oficial não publica alíquota de referência para esses anos).
+   * CBS do cenário na data: a de referência (ex.: TCU 11,3%) e, em 2027 e 2028, reduzida em 0,1 ponto percentual
+   * (ADCT, art. 127; a redução vem do servidor, em reducao20272028).
    */
-  function aliquotaNominal() {
-    return ativo() ? Number(config.aliquota) : Number(config.nominalOficial || 8.8);
+  function aliquotaCenario(data) {
+    const ano = anoDe(data);
+    const ref = Number(config.aliquota);
+    if (ano !== 2027 && ano !== 2028) return ref;
+    // em centésimos, para não sair 11.200000000000001
+    return Math.max(0, Math.round((ref - Number(config.reducao20272028 || 0)) * 100) / 100);
+  }
+
+  /**
+   * CBS nominal de 2027 em diante (a calculadora exige informada): a do cenário na data, ou com "Oficial" a
+   * configurada em hub.cenario-cbs.nominal-oficial (a base oficial não publica alíquota de referência para esses anos).
+   */
+  function aliquotaNominal(data) {
+    return ativo() ? aliquotaCenario(data) : Number(config.nominalOficial || 8.8);
   }
 
   /** Nome curto do que está valendo, para as telas: "Cenário TCU – 11,3%" ou "Oficial". */
@@ -50,6 +65,13 @@
           <option value="cenario">${Hub.esc(config.rotulo || 'Cenário')} – ${Hub.esc(Hub.fmt.pct(config.aliquota))}</option>
         </select></label>`;
     const sel = alvo.querySelector('select');
+    // tela estreita (celular): o seletor tem 150 px e o texto inteiro ficava cortado ("Oficial (calculador…")
+    const opcoes = [...sel.options].map((o) => ({ o, longo: o.textContent }));
+    const curto = { oficial: 'Oficial', cenario: `${(config.rotulo || 'Cenário').replace(/^Cenário\s+/i, '')} ${Hub.fmt.pct(config.aliquota)}` };
+    const estreita = window.matchMedia('(max-width: 900px)');
+    const textos = () => opcoes.forEach(({ o, longo }) => { o.textContent = estreita.matches ? curto[o.value] : longo; o.title = longo; });
+    textos();
+    estreita.addEventListener('change', textos);
     const marcar = () => alvo.classList.toggle('ativo', ativo());
     sel.value = ativo() ? 'cenario' : 'oficial';
     marcar();
@@ -114,25 +136,33 @@
    * Campo da alíquota nominal da CBS (2027 em diante): só leitura, preenchido pelo seletor do topo e acompanhando
    * a troca. Sem alíquota de CBS editável em tela: o seletor é a única fonte.
    */
-  function ligarCampoNominal(input) {
+  function ligarCampoNominal(input, campoData) {
     input.readOnly = true;
     input.title = 'Definida pelo seletor CBS no topo da página';
     const ajustar = () => {
       // a tela foi trocada: o campo saiu do documento e o ouvinte deixa de existir (evita acumular um por visita)
       if (!input.isConnected) { window.removeEventListener('hub:cenario-cbs', ajustar); return; }
-      input.value = String(aliquotaNominal()).replace('.', ',');
+      const data = campoData ? campoData.value : null;
+      input.value = String(aliquotaNominal(data)).replace('.', ',');
       const ajuda = input.closest('.campo') && input.closest('.campo').querySelector('.ajuda-cbs');
-      const texto = ativo() ? `${config.rotulo} (seletor CBS do topo)`
+      const reduzida = ativo() && aliquotaCenario(data) !== Number(config.aliquota);
+      const texto = ativo() ? `${config.rotulo} (seletor CBS do topo)${reduzida
+        ? ` – ${Hub.fmt.pct(config.aliquota)} menos 0,1 ponto em 2027 e 2028 (ADCT, art. 127)` : ''}`
         : 'Oficial: a base não publica a CBS de 2027 em diante; valor de hub.cenario-cbs.nominal-oficial (seletor CBS do topo)';
       if (ajuda) ajuda.textContent = texto;
       else if (input.closest('.campo')) input.closest('.campo').insertAdjacentHTML('beforeend', `<span class="ajuda sutil ajuda-cbs">${Hub.esc(texto)}</span>`);
     };
     pronto.then(ajustar);
     window.addEventListener('hub:cenario-cbs', ajustar);
+    // a alíquota depende do ano (2027 e 2028 têm a redução): acompanha a data da operação
+    if (campoData) {
+      campoData.addEventListener('change', ajustar);
+      campoData.addEventListener('input', ajustar);
+    }
   }
 
   Hub.cenarioCbs = {
-    pronto, ativo, aplicar, aviso, ligarCampoNominal, aoMudar, aliquotaNominal, descricao,
+    pronto, ativo, aplicar, aviso, ligarCampoNominal, aoMudar, aliquotaNominal, aliquotaCenario, descricao,
     disponivel: () => !!config.disponivel, rotulo: () => config.rotulo, aliquota: () => config.aliquota,
   };
 })();

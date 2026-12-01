@@ -89,7 +89,8 @@
       inpData.onchange = ajustarAliq;
       ajustarAliq();
       // 2027 em diante: a CBS do seletor do topo vai como alíquota nominal, calculada pela própria calculadora
-      Hub.cenarioCbs.ligarCampoNominal(el.querySelector('[name=aCbs]'));
+      // (em 2027 e 2028 com a redução de 0,1 ponto do ADCT, art. 127: o campo acompanha a data)
+      Hub.cenarioCbs.ligarCampoNominal(el.querySelector('[name=aCbs]'), inpData);
       // trocou o seletor do topo com um resultado na tela: recalcula com a nova CBS
       let calculado = false;
       Hub.cenarioCbs.aoMudar(res, () => { if (calculado) calcular(); });
@@ -290,7 +291,7 @@
       async function calcular() {
         const { op, modo } = montarOperacao();
         // a CBS nominal vem do seletor (não do campo, que pode não ter sido atualizado se a tela abriu antes da configuração)
-        op.itens.forEach((it) => { if (it.aliquotasNominais) it.aliquotasNominais.cbs = Hub.cenarioCbs.aliquotaNominal(); });
+        op.itens.forEach((it) => { if (it.aliquotasNominais) it.aliquotasNominais.cbs = Hub.cenarioCbs.aliquotaNominal(op.dhFatoGerador); });
         if (!op.municipio) { Hub.toast('Selecione o município.', 'erro'); return; }
         if (!op.itens.length) { Hub.toast('Inclua ao menos um item.', 'erro'); return; }
         // empresa e local no momento do cálculo (vão para a faixa do resultado e para os relatórios)

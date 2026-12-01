@@ -1,16 +1,19 @@
 package br.com.escritorio.hubfiscal.projecao;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +22,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipInputStream;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -50,12 +55,24 @@ import br.com.escritorio.hubfiscal.projecao.DadosProjecao.Grupo;
 @Service
 public class ImportacaoProjecao {
 
+    private static final Logger log = LoggerFactory.getLogger(ImportacaoProjecao.class);
     private static final long LIMITE_TOTAL = 2L * 1024 * 1024 * 1024;
     private static final long LIMITE_POR_ARQUIVO = 300L * 1024 * 1024;
     private static final int LIMITE_ARQUIVOS = 200_000;
+    private static final String CNPJ = SpedParser.CNPJ;
 
-    /** Arquivo a ler depois dos XMLs: SPED fiscal, escrituração contábil ou PDF. */
-    private record Pendente(String nome, String formato, SpedParser.Fonte fonte, byte[] bytes) {
+    /**
+     * Arquivo a ler depois dos XMLs: SPED fiscal, escrituração contábil ou PDF. Nada dele fica na memória: o SPED é
+     * lido em fluxo do arquivo recebido (ou do temporário em disco, quando veio num ZIP) e o PDF, do disco.
+     */
+    private record Pendente(String nome, String formato, SpedParser.Fonte fonte, Path arquivo) {
+    }
+
+    /**
+     * Registro 0000 de SPED, ECD ou ECF: quem é (CNPJ completo), o período e se é retificadora. {@code escrituracao}
+     * identifica a mesma escrituração enviada duas vezes (tipo, CNPJ e período).
+     */
+    record Cabecalho(String cnpj, String nome, String escrituracao, boolean retificadora) {
     }
 
     private static final class Leitura {
@@ -63,6 +80,8 @@ public class ImportacaoProjecao {
         final List<DocumentoFiscal> documentos = new ArrayList<>();
         final List<Pendente> pendentes = new ArrayList<>();
         final Set<String> canceladas = new HashSet<>();
+        /** Arquivos tirados dos ZIPs e PDFs gravados em disco: apagados no fim da leitura. */
+        final List<Path> temporarios = new ArrayList<>();
         Andamento andamento;
         long bytes;
         int arquivos;
@@ -77,6 +96,36 @@ public class ImportacaoProjecao {
                 andamento.consumir(n);
             }
         }
+
+        /** Copia para um arquivo temporário, com o limite de 300 MB (proteção contra "zip bomb"). */
+        Path temporario(InputStream in) throws IOException {
+            Path p = Files.createTempFile("hub-projecao-", ".tmp");
+            temporarios.add(p);
+            try (OutputStream out = Files.newOutputStream(p)) {
+                byte[] buf = new byte[64 * 1024];
+                long total = 0;
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > LIMITE_POR_ARQUIVO) {
+                        throw new ErroNegocio("Arquivo dentro do ZIP maior que 300 MB. Envie-o separado ou divida o ZIP.");
+                    }
+                    out.write(buf, 0, n);
+                }
+            }
+            return p;
+        }
+
+        void apagarTemporarios() {
+            for (Path p : temporarios) {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException e) {
+                    log.warn("Temporário da projeção não apagado: {}", p);
+                }
+            }
+            temporarios.clear();
+        }
     }
 
     public DadosProjecao importar(List<MultipartFile> arquivos, Andamento andamento) {
@@ -85,47 +134,53 @@ public class ImportacaoProjecao {
         }
         Leitura l = new Leitura();
         l.andamento = andamento;
-        for (MultipartFile f : arquivos) {
-            String nome = f.getOriginalFilename() == null ? "arquivo" : f.getOriginalFilename();
-            if (f.isEmpty()) {
-                l.dados.arquivos.put(nome, "Arquivo vazio – ignorado");
-                continue;
-            }
-            try {
-                byte[] inicio;
-                try (InputStream in = f.getInputStream()) {
-                    inicio = in.readNBytes(16);
+        try {
+            for (MultipartFile f : arquivos) {
+                String nome = f.getOriginalFilename() == null ? "arquivo" : f.getOriginalFilename();
+                if (f.isEmpty()) {
+                    l.dados.arquivos.put(nome, "Arquivo vazio – ignorado");
+                    continue;
                 }
-                String contabil = ContabilParser.formato(inicio);
-                if (contabil != null || SpedParser.pareceSped(inicio)) {
-                    // SPED enviado direto: lido em fluxo do arquivo recebido, sem carregá-lo inteiro na memória
-                    l.contar(f.getSize());
-                    l.pendentes.add(new Pendente(nome, contabil == null ? "SPED" : contabil, f::getInputStream, null));
-                } else {
-                    try (InputStream in = f.getInputStream()) {
-                        processar(l, nome, in.readAllBytes(), 0);
-                    }
+                try {
+                    processar(l, nome, f::getInputStream, f.getSize(), null, 0);
+                } catch (IOException e) {
+                    l.dados.avisos.add(nome + ": não foi possível ler o arquivo (corrompido ou incompleto).");
+                    log.warn("Projeção: {} ilegível: {}", nome, e.toString());
                 }
-            } catch (IOException e) {
-                l.dados.avisos.add(nome + ": não foi possível ler (" + e.getMessage() + ")");
             }
+            return consolidar(l);
+        } finally {
+            l.apagarTemporarios();
         }
-        return consolidar(l);
     }
 
-    private void processar(Leitura l, String nome, byte[] c, int profundidade) throws IOException {
-        l.contar(c.length);
-        if (c.length > 4 && c[0] == 'P' && c[1] == 'K' && c[2] == 3 && c[3] == 4) {
+    /**
+     * Um arquivo enviado ou tirado de um ZIP. ZIPs são lidos em fluxo, e cada arquivo de dentro vai para um temporário
+     * em disco: antes, os SPEDs e PDFs dos ZIPs ficavam inteiros na memória até o fim da leitura, e um ZIP de 4 MB
+     * com SPEDs de 290 MB esgotava a memória do hub (auditoria de 30/11/2026).
+     *
+     * @param arquivo o arquivo em disco, quando já é um temporário (null: só a fonte)
+     */
+    private void processar(Leitura l, String nome, SpedParser.Fonte fonte, long tamanho, Path arquivo, int profundidade)
+            throws IOException {
+        l.contar(tamanho);
+        byte[] inicio;
+        try (InputStream in = fonte.abrir()) {
+            inicio = in.readNBytes(16);
+        }
+        if (inicio.length > 4 && inicio[0] == 'P' && inicio[1] == 'K' && inicio[2] == 3 && inicio[3] == 4) {
             if (profundidade > 3) {
                 l.dados.arquivos.put(nome, "ZIP aninhado demais – ignorado");
                 return;
             }
             int n = 0;
-            try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(c))) {
+            try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(fonte.abrir(), 1 << 16))) {
                 ZipEntry e;
                 while ((e = zip.getNextEntry()) != null) {
                     if (!e.isDirectory()) {
-                        processar(l, nome + "/" + e.getName(), lerLimitado(zip), profundidade + 1);
+                        Path tmp = l.temporario(zip);
+                        processar(l, nome + "/" + e.getName(), () -> Files.newInputStream(tmp), Files.size(tmp), tmp,
+                                profundidade + 1);
                         n++;
                     }
                 }
@@ -135,14 +190,24 @@ public class ImportacaoProjecao {
             l.dados.arquivos.put(nome, "ZIP com " + n + " arquivo(s)");
             return;
         }
-        String contabil = ContabilParser.formato(c.length > 16 ? java.util.Arrays.copyOf(c, 16) : c);
-        if (contabil != null || SpedParser.pareceSped(c)) {
-            l.pendentes.add(new Pendente(nome, contabil == null ? "SPED" : contabil, () -> new ByteArrayInputStream(c), null));
+        String contabil = ContabilParser.formato(inicio);
+        if (contabil != null || SpedParser.pareceSped(inicio)) {
+            l.pendentes.add(new Pendente(nome, contabil == null ? "SPED" : contabil, fonte, arquivo));
             return;
         }
-        if (BalancetePdfParser.parecePdf(c)) {
-            l.pendentes.add(new Pendente(nome, "PDF", null, c));
+        if (BalancetePdfParser.parecePdf(inicio)) {
+            Path pdf = arquivo;
+            if (pdf == null) {
+                try (InputStream in = fonte.abrir()) {
+                    pdf = l.temporario(in);
+                }
+            }
+            l.pendentes.add(new Pendente(nome, "PDF", null, pdf));
             return;
+        }
+        byte[] c;
+        try (InputStream in = fonte.abrir()) {
+            c = in.readAllBytes();
         }
         if (XmlFiscalParser.pareceXml(c)) {
             XmlFiscalParser.Leitura x = XmlFiscalParser.interpretar(nome, c);
@@ -159,21 +224,6 @@ public class ImportacaoProjecao {
         l.dados.arquivos.put(nome, "Formato não reconhecido – ignorado (aceitos: SPED, ECD, ECF, XML, ZIP e PDF)");
     }
 
-    private static byte[] lerLimitado(InputStream in) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        byte[] buf = new byte[64 * 1024];
-        long total = 0;
-        int n;
-        while ((n = in.read(buf)) > 0) {
-            total += n;
-            if (total > LIMITE_POR_ARQUIVO) {
-                throw new ErroNegocio("Arquivo dentro do ZIP maior que 300 MB. Envie-o separado ou divida o ZIP.");
-            }
-            out.write(buf, 0, n);
-        }
-        return out.toByteArray();
-    }
-
     // ------------------------------------------------------------------ consolidação
 
     private DadosProjecao consolidar(Leitura l) {
@@ -181,8 +231,16 @@ public class ImportacaoProjecao {
         if (l.andamento != null) {
             l.andamento.etapa("Lendo os arquivos e agregando o movimento", 0);
         }
-        String empresa = empresa(l);
+        Map<Pendente, Cabecalho> cabecalhos = new IdentityHashMap<>();
+        for (Pendente p : l.pendentes) {
+            Cabecalho c = cabecalho(p);
+            if (c != null) {
+                cabecalhos.put(p, c);
+            }
+        }
+        String empresa = empresa(l, cabecalhos);
         d.empresaCnpj = empresa;
+        List<Pendente> pendentes = semRepetidas(l.pendentes, cabecalhos, d);
 
         // 1) XMLs (uma vez por chave; canceladas por evento ficam fora)
         Set<String> chavesXml = new HashSet<>();
@@ -217,7 +275,7 @@ public class ImportacaoProjecao {
         Map<String, Integer> semXml = new HashMap<>();
         boolean nfse = temNfse;
         int[] servicosSped = { 0 };
-        for (Pendente p : l.pendentes) {
+        for (Pendente p : pendentes) {
             try {
                 switch (p.formato()) {
                     case "SPED" -> {
@@ -232,9 +290,6 @@ public class ImportacaoProjecao {
                             }
                             agregar(d, lanc);
                         });
-                        if (s.cnpj() != null && empresa != null && !raiz(s.cnpj()).equals(raiz(empresa))) {
-                            d.avisos.add(p.nome() + ": SPED de outra empresa (" + s.cnpj() + ") – o movimento foi somado; confira os arquivos.");
-                        }
                         d.lancamentosSped += s.lancamentos();
                         if (d.empresaNome == null) {
                             d.empresaNome = s.nome();
@@ -266,7 +321,7 @@ public class ImportacaoProjecao {
                         c.avisos().forEach(a -> d.avisos.add(p.nome() + ": " + a));
                     }
                     case "PDF" -> {
-                        BalancetePdfParser.Leitura b = BalancetePdfParser.ler(p.bytes(), p.nome());
+                        BalancetePdfParser.Leitura b = BalancetePdfParser.ler(p.arquivo(), p.nome());
                         d.contas.addAll(b.contas());
                         d.arquivos.put(p.nome(), "PDF contábil: " + b.contas().size() + " conta(s) reconhecida(s)"
                                 + (b.periodoInicial() == null ? "" : " (" + b.periodoInicial() + " a " + b.periodoFinal() + ")"));
@@ -276,7 +331,12 @@ public class ImportacaoProjecao {
                         // não há outro formato pendente
                     }
                 }
-            } catch (IOException | IllegalArgumentException e) {
+            } catch (IOException e) {
+                // a mensagem da exceção pode trazer caminhos do servidor: só no log
+                d.avisos.add(p.nome() + ": não foi possível ler o arquivo (corrompido ou incompleto).");
+                log.warn("Projeção: {} ilegível: {}", p.nome(), e.toString());
+            } catch (IllegalArgumentException e) {
+                // recusas dos leitores do hub (ex.: "escrituração contábil (ECD/ECF), não fiscal")
                 d.avisos.add(p.nome() + ": não foi possível ler (" + e.getMessage() + ")");
             }
         }
@@ -303,18 +363,18 @@ public class ImportacaoProjecao {
     }
 
     /** Empresa analisada: CNPJ do SPED (ou da ECD/ECF); sem escrituração, o que mais aparece como emitente/destinatário. */
-    private static String empresa(Leitura l) {
+    private static String empresa(Leitura l, Map<Pendente, Cabecalho> cabecalhos) {
         Map<String, Integer> raizes = new LinkedHashMap<>();
         Map<String, String> completo = new HashMap<>();
         Map<String, String> nomes = new HashMap<>();
         for (Pendente p : l.pendentes) {
-            String[] cab = cabecalho(p);
+            Cabecalho cab = cabecalhos.get(p);
             if (cab != null) {
-                String cnpj = cab[0];
+                String cnpj = cab.cnpj();
                 raizes.merge(raiz(cnpj), 1000, Integer::sum);
                 completo.putIfAbsent(raiz(cnpj), cnpj);
-                if (cab[1] != null) {
-                    nomes.putIfAbsent(raiz(cnpj), cab[1]);
+                if (cab.nome() != null) {
+                    nomes.putIfAbsent(raiz(cnpj), cab.nome());
                 }
             }
         }
@@ -339,33 +399,121 @@ public class ImportacaoProjecao {
         return raizes.entrySet().stream().max(Map.Entry.comparingByValue()).map(e -> completo.get(e.getKey())).orElse(null);
     }
 
-    /** CNPJ e nome do registro 0000 (primeira linha) de SPED, ECD ou ECF; null se não houver CNPJ. */
-    private static String[] cabecalho(Pendente p) {
+    /** Registro 0000 (primeira linha) de SPED, ECD ou ECF; null se não houver CNPJ. */
+    static Cabecalho cabecalho(String formato, String linha) {
+        String[] f = linha.split("\\|", -1);
+        if (f.length < 8) {
+            return null;
+        }
+        // ECD: |0000|LECD|DT_INI|DT_FIN|NOME|CNPJ|
+        // ECF: |0000|LECF|COD_VER|CNPJ|NOME|IND_SIT_INI_PER|SIT_ESPECIAL|PAT_REMAN_CISAO|DT_SIT_ESP|DT_INI|DT_FIN|RETIFICADORA|
+        // EFD ICMS/IPI: |0000|COD_VER|COD_FIN|DT_INI|DT_FIN|NOME|CNPJ|  (COD_FIN 1 = retificadora)
+        // EFD Contribuições: |0000|COD_VER|TIPO_ESCRIT|IND_SIT_ESP|NUM_REC_ANT|DT_INI|DT_FIN|NOME|CNPJ|  (TIPO_ESCRIT 1 = retificadora)
+        boolean icms = f[7].matches(CNPJ);
+        String c;
+        String nome;
+        String periodo;
+        boolean retificadora;
+        String tipo;
+        switch (formato) {
+            case "ECD" -> {
+                c = f[6];
+                nome = f[5];
+                periodo = f[3] + "-" + f[4];
+                retificadora = false;
+                tipo = "ECD";
+            }
+            case "ECF" -> {
+                c = f[4];
+                nome = f[5];
+                periodo = f.length > 11 ? f[10] + "-" + f[11] : "";
+                retificadora = f.length > 12 && "S".equals(f[12]);
+                tipo = "ECF";
+            }
+            default -> {
+                c = icms ? f[7] : f.length > 9 ? f[9] : null;
+                nome = icms ? f[6] : f[8];
+                periodo = icms ? f[4] + "-" + f[5] : f[6] + "-" + f[7];
+                retificadora = "1".equals(f[3]);
+                tipo = icms ? "EFD ICMS/IPI" : "EFD Contribuições";
+            }
+        }
+        if (c == null || !c.matches(CNPJ)) {
+            return null;
+        }
+        return new Cabecalho(c, nome == null || nome.isBlank() ? null : nome.trim(), tipo + "|" + c + "|" + periodo, retificadora);
+    }
+
+    private static Cabecalho cabecalho(Pendente p) {
         if (p.fonte() == null) {
             return null;
         }
         try (InputStream in = p.fonte().abrir()) {
             byte[] b = in.readNBytes(2048);
-            String linha = new String(b, StandardCharsets.ISO_8859_1).split("\\R", 2)[0];
-            String[] f = linha.split("\\|", -1);
-            if (f.length < 8) {
-                return null;
-            }
-            // ECD: |0000|LECD|DT_INI|DT_FIN|NOME|CNPJ|  ECF: |0000|LECF|COD_VER|CNPJ|NOME|
-            // EFD ICMS/IPI: |0000|VER|FIN|DT_INI|DT_FIN|NOME|CNPJ|  EFD Contribuições: |...|DT_INI|DT_FIN|NOME|CNPJ| (8 e 9)
-            boolean icms = f[7].matches("\\d{14}");
-            String c = switch (p.formato()) {
-                case "ECD" -> f[6];
-                case "ECF" -> f[4];
-                default -> icms ? f[7] : f.length > 9 ? f[9] : null;
-            };
-            String nome = switch (p.formato()) {
-                case "ECD" -> f[5];
-                case "ECF" -> f[5];
-                default -> icms ? f[6] : f[8];
-            };
-            return c != null && c.matches("[0-9A-Z]{14}") ? new String[] { c, nome == null || nome.isBlank() ? null : nome.trim() } : null;
+            return cabecalho(p.formato(), new String(b, StandardCharsets.ISO_8859_1).split("\\R", 2)[0]);
         } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /**
+     * A mesma escrituração (tipo, CNPJ completo e período) enviada mais de uma vez conta uma vez só: a retificadora no
+     * lugar da original, e o arquivo repetido (ex.: solto e dentro do ZIP) ignorado. Antes, as duas eram somadas e as
+     * vendas dobravam sem aviso. PDFs iguais (mesmo conteúdo) também contam uma vez.
+     */
+    static List<Pendente> semRepetidas(List<Pendente> pendentes, Map<Pendente, Cabecalho> cabecalhos, DadosProjecao d) {
+        Map<String, Pendente> escolhida = new LinkedHashMap<>();
+        Map<String, String> pdfs = new HashMap<>();
+        List<Pendente> r = new ArrayList<>();
+        for (Pendente p : pendentes) {
+            Cabecalho c = cabecalhos.get(p);
+            if (c == null) {
+                String hash = "PDF".equals(p.formato()) ? resumo(p.arquivo()) : null;
+                String anterior = hash == null ? null : pdfs.putIfAbsent(hash, p.nome());
+                if (anterior != null) {
+                    d.arquivos.put(p.nome(), "Arquivo repetido (mesmo conteúdo de " + anterior + ") – contado uma vez");
+                    d.avisos.add(p.nome() + ": mesmo conteúdo de " + anterior + ", contado uma vez só.");
+                } else {
+                    r.add(p);
+                }
+                continue;
+            }
+            Pendente anterior = escolhida.get(c.escrituracao());
+            if (anterior == null) {
+                escolhida.put(c.escrituracao(), p);
+                r.add(p);
+                continue;
+            }
+            boolean trocar = c.retificadora() && !cabecalhos.get(anterior).retificadora();
+            Pendente fica = trocar ? p : anterior;
+            Pendente sai = trocar ? anterior : p;
+            if (trocar) {
+                escolhida.put(c.escrituracao(), p);
+                r.set(r.indexOf(anterior), p);
+            }
+            String motivo = c.retificadora() != cabecalhos.get(anterior).retificadora()
+                    ? "substituído pela retificadora " + fica.nome()
+                    : "mesma escrituração de " + fica.nome() + " (mesmo CNPJ e período)";
+            d.arquivos.put(sai.nome(), "Ignorado: " + motivo);
+            d.avisos.add(sai.nome() + ": " + motivo + " – contado uma vez só.");
+        }
+        return r;
+    }
+
+    /** SHA-256 do arquivo (comparação de PDFs repetidos); null se não der para ler. */
+    private static String resumo(Path arquivo) {
+        if (arquivo == null) {
+            return null;
+        }
+        try (InputStream in = Files.newInputStream(arquivo)) {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[64 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                md.update(buf, 0, n);
+            }
+            return java.util.HexFormat.of().formatHex(md.digest());
+        } catch (IOException | java.security.NoSuchAlgorithmException e) {
             return null;
         }
     }
@@ -456,26 +604,28 @@ public class ImportacaoProjecao {
         };
     }
 
-    private static void juntar(Apuracao destino, Apuracao a) {
-        if (a.pis != null) {
-            destino.pis = a.pis;
-        }
-        if (a.cofins != null) {
-            destino.cofins = a.cofins;
-        }
-        if (a.icms != null) {
-            destino.icms = a.icms;
-            destino.icmsProprio = a.icmsProprio;
-            destino.icmsSt = a.icmsSt;
-            destino.icmsDifal = a.icmsDifal;
-            destino.icmsSaldoCredor = a.icmsSaldoCredor;
-            destino.icmsDebitos = a.icmsDebitos;
-            destino.icmsCreditos = a.icmsCreditos;
-            destino.icmsSaldoAnterior = a.icmsSaldoAnterior;
-        }
-        if (a.receitaBruta != null) {
-            destino.receitaBruta = Valores.zeroSeNulo(destino.receitaBruta).add(a.receitaBruta);
-        }
+    /**
+     * Junta a apuração de um arquivo à do mês. As escriturações repetidas já saíram ({@link #semRepetidas}), então
+     * cada arquivo aqui é de um estabelecimento: a EFD ICMS/IPI é por estabelecimento, e o ICMS da matriz e das filiais
+     * soma (antes, a última sobrescrevia as outras).
+     */
+    static void juntar(Apuracao destino, Apuracao a) {
+        destino.pis = somar(destino.pis, a.pis);
+        destino.cofins = somar(destino.cofins, a.cofins);
+        destino.icms = somar(destino.icms, a.icms);
+        destino.icmsProprio = somar(destino.icmsProprio, a.icmsProprio);
+        destino.icmsSt = somar(destino.icmsSt, a.icmsSt);
+        destino.icmsDifal = somar(destino.icmsDifal, a.icmsDifal);
+        destino.icmsSaldoCredor = somar(destino.icmsSaldoCredor, a.icmsSaldoCredor);
+        destino.icmsDebitos = somar(destino.icmsDebitos, a.icmsDebitos);
+        destino.icmsCreditos = somar(destino.icmsCreditos, a.icmsCreditos);
+        destino.icmsSaldoAnterior = somar(destino.icmsSaldoAnterior, a.icmsSaldoAnterior);
+        destino.receitaBruta = somar(destino.receitaBruta, a.receitaBruta);
+    }
+
+    /** Soma que mantém null quando nenhum dos dois tem valor (null = arquivo do mês não enviado). */
+    private static BigDecimal somar(BigDecimal a, BigDecimal b) {
+        return a == null ? b : b == null ? a : a.add(b);
     }
 
     private static YearMonth mes(String iso) {

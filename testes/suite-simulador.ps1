@@ -135,7 +135,8 @@ foreach ($caso in @(
     $l = $li[$caso[0]]
     Add-Resultado $Suite "conferência oficial: $($caso[3]) → $($caso[1]), calculadora '$($caso[2])'" ($l.status -eq $caso[1] -and "$($l.oficialAtual)".StartsWith($caso[2]) -and $l.oficialSugerido -eq 'Aceita' -and ([bool]$l.revisar -eq ($caso[1] -ne 'CONFERIDO'))) ($l | Select-Object status, oficialAtual, oficialSugerido, revisar | ConvertTo-Json -Compress)
 }
-Add-Resultado $Suite 'conferência oficial: resumo com aceitas e rejeitadas' ($cf.conferenciaOficial -like '*5 aceita(s), 4 rejeitada(s), 0 não conferida(s)*') $cf.conferenciaOficial
+# 7 combinações únicas NCM + CST + cClassTrib: as sugestões de C1 e C7 repetem a combinação da própria nota
+Add-Resultado $Suite 'conferência oficial: resumo com aceitas e rejeitadas' ($cf.conferenciaOficial -like '7 combina*3 aceita(s), 4 rejeitada(s), 0 não conferida(s)*') $cf.conferenciaOficial
 $x = Invoke-Hub $adm 'GET' "/hub/lote/classificacao/$($cf.id)/excel"
 $tmpC = Join-Path ([IO.Path]::GetTempPath()) "conferencia-$PID.xlsx"; [IO.File]::WriteAllBytes($tmpC, $x.Content.ReadAsByteArrayAsync().Result)
 $z = [IO.Compression.ZipFile]::OpenRead($tmpC); $xmlC = ($z.Entries | Where-Object FullName -like 'xl/*.xml' | ForEach-Object { $sr = New-Object IO.StreamReader($_.Open()); $sr.ReadToEnd(); $sr.Dispose() }) -join "`n"; $z.Dispose(); Remove-Item $tmpC

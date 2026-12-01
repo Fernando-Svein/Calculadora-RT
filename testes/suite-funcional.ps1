@@ -69,7 +69,8 @@ Assert-Resposta $Suite 'cenário: entrada que não é a resposta da calculadora 
 $real = Get-Texto (Invoke-Hub $adm 'POST' '/proxy/rg/calculadora/regime-geral' '{"id":"c","versao":"1.0.0","dhFatoGerador":"2026-03-10T10:00:00-03:00","municipio":3550308,"uf":"SP","tpDoc":55,"itens":[{"numero":1,"ncm":"73181500","cst":"000","cClassTrib":"000001","baseCalculo":250}]}')
 $e2e = Get-Texto (Invoke-Hub $adm 'POST' '/hub/cenario-cbs/regime-geral?data=2026-03-10' $real) | ConvertFrom-Json
 $g = $e2e.objetos[0].tribCalc.IBSCBS.gIBSCBS.gCBS
-Add-Resultado $Suite 'cenário ponta a ponta: calculadora oficial (0,90%) + hub → 11,30% de 250,00 = 28,25' (($g.pCBS -eq 11.3) -and ($g.vCBS -eq 28.25) -and ($e2e.cenarioCbs.aliquotaOficial -eq 0.9)) "pCBS=$($g.pCBS) vCBS=$($g.vCBS) oficial=$($e2e.cenarioCbs.aliquotaOficial)"
+# a reescala mantém o formato da calculadora (pCBS em texto, "11.30"): compara como número
+Add-Resultado $Suite 'cenário ponta a ponta: calculadora oficial (0,90%) + hub → 11,30% de 250,00 = 28,25' (([decimal]"$($g.pCBS)" -eq 11.3) -and ([decimal]"$($g.vCBS)" -eq 28.25) -and ([decimal]"$($e2e.cenarioCbs.aliquotaOficial)" -eq 0.9)) "pCBS=$($g.pCBS) vCBS=$($g.vCBS) oficial=$($e2e.cenarioCbs.aliquotaOficial)"
 
 # regressão (QA do cenário): diferimento e suspensão. Oráculo: a própria calculadora oficial com CBS 11,3%
 # (aceita alíquota informada a partir de 2027). A CBS do hub em 2026 tem de bater centavo a centavo.
@@ -146,7 +147,9 @@ $ruins = [ordered]@{
     'municipio-curto' = @($xmlBom.Replace('<cMunFG>3550308</cMunFG>', '<cMunFG>5</cMunFG>'), '"totalDocumentos":2')
 }
 foreach ($k in $ruins.Keys) {
-    $arq = Join-Path $tmpQa "$k.xml"; [IO.File]::WriteAllText($arq, $ruins[$k][0], (New-Object Text.UTF8Encoding($false)))
+    # chave de acesso própria: com a mesma chave da nota boa, o hub conta as duas como a mesma nota (regra de 29/11)
+    $ruim = $ruins[$k][0].Replace('35260355123456000130550010000000771000000771', '35260355123456000130550010000000781000000781')
+    $arq = Join-Path $tmpQa "$k.xml"; [IO.File]::WriteAllText($arq, $ruim, (New-Object Text.UTF8Encoding($false)))
     Assert-Resposta $Suite "auditoria com XML malformado ($k) não derruba o lote" (Send-Arquivos $adm '/hub/lote/auditoria' @($arq, (Join-Path $Dados 'nfe-auditoria-cenario.xml'))) 200 $ruins[$k][1]
 }
 $r = Send-Arquivos $adm '/hub/lote/auditoria' @((Join-Path $tmpQa 'data-invalida.xml'), (Join-Path $Dados 'nfe-auditoria-cenario.xml'))

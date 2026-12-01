@@ -159,7 +159,8 @@ public final class SpedProjecaoParser {
                         if ("LECD".equals(f.length > 2 ? f[2] : null) || "LECF".equals(f.length > 2 ? f[2] : null)) {
                             throw new IllegalArgumentException("escrituração contábil (ECD/ECF), não fiscal");
                         }
-                        if (f.length > 9 && f[4].matches("\\d{8}") && f[7].matches("\\d{14}")) {
+                        // CNPJ numérico ou alfanumérico (a partir de julho de 2026)
+                        if (f.length > 9 && f[4].matches("\\d{8}") && f[7].matches(SpedParser.CNPJ)) {
                             tipo = "EFD ICMS/IPI";
                             dtIni = SpedParser.dataSped(f[4]);
                             dtFin = SpedParser.dataSped(f[5]);

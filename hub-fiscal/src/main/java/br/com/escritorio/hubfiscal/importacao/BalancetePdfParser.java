@@ -2,6 +2,7 @@ package br.com.escritorio.hubfiscal.importacao;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
@@ -52,16 +53,60 @@ public final class BalancetePdfParser {
         return inicio.length >= 5 && inicio[0] == '%' && inicio[1] == 'P' && inicio[2] == 'D' && inicio[3] == 'F' && inicio[4] == '-';
     }
 
-    public static Leitura ler(byte[] pdf, String origem) {
+    /**
+     * Limites da leitura: um balancete real tem poucas dezenas de páginas e alguns milhares de caracteres por página. Sem
+     * eles, um PDF de 4 MB com uma página que descompacta em 1,5 GB de texto prendia uma vaga da fila por 2 minutos
+     * (auditoria de 30/11/2026).
+     */
+    static final int LIMITE_PAGINAS = 300;
+    static final int LIMITE_CARACTERES_POR_PAGINA = 100_000;
+
+    /** Leitura interrompida ao passar do limite de caracteres numa página. */
+    private static final class PaginaGrandeDemais extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        PaginaGrandeDemais() {
+            super(null, null, false, false);
+        }
+    }
+
+    /** Extrator de texto que para de ler a página que passar de {@link #LIMITE_CARACTERES_POR_PAGINA}. */
+    private static final class Extrator extends PDFTextStripper {
+        private int naPagina;
+
+        @Override
+        protected void startPage(org.apache.pdfbox.pdmodel.PDPage page) throws IOException {
+            naPagina = 0;
+            super.startPage(page);
+        }
+
+        @Override
+        protected void processTextPosition(org.apache.pdfbox.text.TextPosition text) {
+            if (++naPagina > LIMITE_CARACTERES_POR_PAGINA) {
+                throw new PaginaGrandeDemais();
+            }
+            super.processTextPosition(text);
+        }
+    }
+
+    /** Lê o PDF do disco (o arquivo não é carregado inteiro na memória). */
+    public static Leitura ler(Path pdf, String origem) {
         String texto;
         List<String> avisos = new ArrayList<>();
-        try (PDDocument doc = Loader.loadPDF(pdf)) {
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
             if (doc.isEncrypted()) {
                 return new Leitura(null, null, List.of(), List.of("PDF protegido por senha: gere o relatório sem proteção."));
             }
-            PDFTextStripper s = new PDFTextStripper();
+            Extrator s = new Extrator();
             s.setSortByPosition(true);
+            if (doc.getNumberOfPages() > LIMITE_PAGINAS) {
+                s.setEndPage(LIMITE_PAGINAS);
+                avisos.add("PDF com " + doc.getNumberOfPages() + " páginas: só as " + LIMITE_PAGINAS + " primeiras foram lidas.");
+            }
             texto = s.getText(doc);
+        } catch (PaginaGrandeDemais e) {
+            return new Leitura(null, null, List.of(), List.of("PDF com uma página de texto grande demais (mais de "
+                    + LIMITE_CARACTERES_POR_PAGINA + " caracteres): não parece um balancete. Envie a ECD/ECF ou o relatório do sistema contábil."));
         } catch (IOException | RuntimeException e) {
             return new Leitura(null, null, List.of(), List.of("não foi possível ler o PDF (" + e.getClass().getSimpleName() + ")."));
         }

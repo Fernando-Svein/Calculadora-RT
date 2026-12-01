@@ -47,10 +47,12 @@
         // CBS conforme o seletor do topo (única fonte): com o cenário, a alíquota dele no lugar da oficial
         const cen = Hub.cenarioCbs.ativo();
         const cbsOficial = u && u.ok ? Number(u.data.aliquotaReferencia || 0) : null;
-        const cbs = cen ? Number(Hub.cenarioCbs.aliquota()) : cbsOficial;
+        // em 2027 e 2028 a CBS do cenário vem reduzida em 0,1 ponto (ADCT, art. 127)
+        const cbs = cen ? Hub.cenarioCbs.aliquotaCenario(data) : cbsOficial;
+        const reduzida = cen && cbs !== Number(Hub.cenarioCbs.aliquota());
         const kpiCbs = cen
           ? `<div class="kpi kpi-cenario"><small>CBS – ${esc(Hub.cenarioCbs.rotulo() || 'cenário')}</small><strong>${fmt.pct(cbs)}</strong>
-              <span>Seletor CBS do topo${cbsOficial !== null ? ` · oficial da base: ${fmt.pct(cbsOficial)}` : ''}</span></div>`
+              <span>Seletor CBS do topo${reduzida ? ` · ${fmt.pct(Hub.cenarioCbs.aliquota())} menos 0,1 ponto em 2027 e 2028 (ADCT, art. 127)` : ''}${cbsOficial !== null ? ` · oficial da base: ${fmt.pct(cbsOficial)}` : ''}</span></div>`
           : `<div class="kpi"><small>CBS (União) – oficial</small><strong>${valor(u)}</strong></div>`;
         const avisos = [...new Set([u, uf, mun].filter((r) => r && r.aviso).map((r) => Hub.avisoSimulado(r.aviso)))];
         const total = cbs !== null && [uf, mun].every((r) => r && r.ok)

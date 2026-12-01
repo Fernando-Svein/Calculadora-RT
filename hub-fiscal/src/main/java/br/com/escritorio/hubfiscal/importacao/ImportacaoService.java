@@ -106,7 +106,9 @@ public class ImportacaoService {
                     }
                 }
             } catch (IOException e) {
-                imp.avisos.add(nome(f) + ": não foi possível ler (" + e.getMessage() + ")");
+                // a mensagem da exceção pode trazer caminhos do servidor: só no log
+                imp.avisos.add(nome(f) + ": não foi possível ler o arquivo (corrompido ou incompleto).");
+                org.slf4j.LoggerFactory.getLogger(ImportacaoService.class).warn("Lote: {} ilegível: {}", nome(f), e.toString());
             }
         }
         consolidar(imp);

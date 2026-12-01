@@ -9,6 +9,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
+import br.com.escritorio.hubfiscal.cenario.CenarioCbsService;
 import br.com.escritorio.hubfiscal.importacao.ContaContabil;
 import br.com.escritorio.hubfiscal.importacao.LancamentoFiscal;
 import br.com.escritorio.hubfiscal.projecao.ClassificadorOperacao.Categoria;
@@ -48,6 +49,20 @@ class ProjecaoRegrasTest {
     void servicoSemCfopPeloSentido() {
         assertEquals(new Natureza(Tipo.COMPRA, Categoria.SERVICO), nat(null, true, false));
         assertEquals(new Natureza(Tipo.VENDA, Categoria.SERVICO), nat(null, false, false));
+    }
+
+    @Test
+    void cbsDe2027ComAReducaoDoAdct() {
+        // ADCT, art. 127, parágrafo único: em 2027 e 2028 a CBS é reduzida em 0,1 p.p. (TCU 11,3% → 11,2%)
+        assertEquals(0, new BigDecimal("11.2").compareTo(ProjecaoService.cbsEm2027(new BigDecimal("11.3"))));
+        assertEquals(0, new BigDecimal("8.7").compareTo(ProjecaoService.cbsEm2027(new BigDecimal("8.8"))));
+        assertEquals(0, BigDecimal.ZERO.compareTo(ProjecaoService.cbsEm2027(new BigDecimal("0.05"))), "nunca negativa");
+        assertEquals(0, new BigDecimal("0.1").compareTo(ProjecaoService.IBS_2027_UF.add(ProjecaoService.IBS_2027_MUN)));
+        // só em 2027 e 2028: fora desses anos vale a alíquota de referência cheia
+        BigDecimal tcu = new BigDecimal("11.3");
+        assertEquals(0, tcu.compareTo(CenarioCbsService.cbsNoAno(tcu, 2026)));
+        assertEquals(0, new BigDecimal("11.2").compareTo(CenarioCbsService.cbsNoAno(tcu, 2028)));
+        assertEquals(0, tcu.compareTo(CenarioCbsService.cbsNoAno(tcu, 2029)));
     }
 
     @Test

@@ -53,6 +53,12 @@ public final class SpedParser {
             String incidenciaPisCofins, List<String> avisos) {
     }
 
+    /**
+     * CNPJ no registro 0000: numérico ou alfanumérico (IN RFB 2.229/2024, a partir de julho de 2026) – 12 posições de
+     * letras maiúsculas ou dígitos e 2 dígitos verificadores.
+     */
+    public static final String CNPJ = "[0-9A-Z]{12}\\d{2}";
+
     /** Origem do arquivo, que pode ser aberta mais de uma vez (arquivo enviado, em disco, ou bytes já em memória). */
     @FunctionalInterface
     public interface Fonte {
@@ -193,7 +199,7 @@ public final class SpedParser {
                 }
                 switch (f[1]) {
                     case "0000" -> {
-                        if (f.length > 9 && f[4].matches("\\d{8}") && f[7].matches("\\d{14}")) {
+                        if (f.length > 9 && f[4].matches("\\d{8}") && f[7].matches(CNPJ)) {
                             tipo = "EFD ICMS/IPI";
                             dtIni = dataSped(f[4]);
                             dtFin = dataSped(f[5]);

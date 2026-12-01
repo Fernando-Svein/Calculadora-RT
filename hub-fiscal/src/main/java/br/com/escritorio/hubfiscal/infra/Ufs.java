@@ -25,4 +25,9 @@ public final class Ufs {
         String c = String.valueOf(municipio);
         return c.length() == 7 ? POR_CODIGO.getOrDefault(c.substring(0, 2), padrao) : padrao;
     }
+
+    /** É a sigla de uma das 27 UFs (maiúsculas)? */
+    public static boolean valida(String sigla) {
+        return sigla != null && POR_CODIGO.containsValue(sigla);
+    }
 }

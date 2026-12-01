@@ -18,6 +18,7 @@ import br.com.escritorio.hubfiscal.catalogo.AnaliseNomenclatura;
 import br.com.escritorio.hubfiscal.catalogo.BaseOficial;
 import br.com.escritorio.hubfiscal.catalogo.Candidata;
 import br.com.escritorio.hubfiscal.catalogo.CatalogoService;
+import br.com.escritorio.hubfiscal.cenario.CenarioCbsService;
 import br.com.escritorio.hubfiscal.config.ErroHandler.ErroNegocio;
 import br.com.escritorio.hubfiscal.config.HubProperties;
 import br.com.escritorio.hubfiscal.importacao.ContaContabil;
@@ -102,19 +103,28 @@ public class ProjecaoService {
     /**
      * Cenários da projeção, um para cada posição do seletor de CBS do topo (única fonte da alíquota):
      * "Oficial" = TESTE (2026, alíquotas de teste da própria calculadora); cenário = TCU (2027, CBS do
-     * hub.cenario-cbs como nominal e IBS de 0,05% + 0,05%, as alíquotas de 2027 da LC 214/2025). Sem o cenário
+     * hub.cenario-cbs menos 0,1 p.p. como nominal e IBS de 0,05% + 0,05%: ADCT, art. 127). Sem o cenário
      * configurado, só o oficial.
      */
     public List<CenarioPedido> cenariosPadrao() {
         List<CenarioPedido> l = new ArrayList<>();
         l.add(new CenarioPedido("TESTE", "Alíquota oficial (teste de 2026, da calculadora da Receita)", 2026, null, null, null));
         if (props.cenarioCbs() != null && props.cenarioCbs().aliquota() != null && props.cenarioCbs().aliquota().signum() > 0) {
-            BigDecimal tcu = props.cenarioCbs().aliquota();
+            BigDecimal cbs2027 = cbsEm2027(props.cenarioCbs().aliquota());
             String rot = props.cenarioCbs().rotulo() != null ? props.cenarioCbs().rotulo() : "Cenário da CBS";
-            l.add(new CenarioPedido("TCU", rot + " (2027: CBS " + tcu.stripTrailingZeros().toPlainString().replace('.', ',')
-                    + "% e IBS 0,1%)", 2027, tcu, new BigDecimal("0.05"), new BigDecimal("0.05")));
+            l.add(new CenarioPedido("TCU", rot + " (2027: CBS " + cbs2027.stripTrailingZeros().toPlainString().replace('.', ',')
+                    + "% e IBS 0,1%)", 2027, cbs2027, IBS_2027_UF, IBS_2027_MUN));
         }
         return l;
+    }
+
+    /** ADCT, art. 127 (EC 132/2023): em 2027 e 2028, IBS de 0,05% estadual + 0,05% municipal. */
+    static final BigDecimal IBS_2027_UF = new BigDecimal("0.05");
+    static final BigDecimal IBS_2027_MUN = new BigDecimal("0.05");
+
+    /** CBS de 2027 no cenário: a alíquota de referência do seletor (ex.: TCU 11,3%) menos 0,1 p.p. (= 11,2%). */
+    static BigDecimal cbsEm2027(BigDecimal referencia) {
+        return CenarioCbsService.cbsNoAno(referencia, 2027);
     }
 
     /** Cenário pedido pela tela trocado pelo configurado de mesmo id: as alíquotas vêm só do servidor (seletor do topo). */
@@ -134,7 +144,14 @@ public class ProjecaoService {
         if (municipio == null || municipio < 1_000_000 || municipio > 9_999_999) {
             throw new ErroNegocio("Informe o município da empresa (código IBGE de 7 dígitos).");
         }
-        String uf = p.uf() != null && !p.uf().isBlank() ? p.uf() : Ufs.doMunicipio(municipio, d.uf);
+        String uf = p.uf() != null && !p.uf().isBlank() ? p.uf().trim().toUpperCase(java.util.Locale.ROOT) : Ufs.doMunicipio(municipio, d.uf);
+        if (uf != null && !Ufs.valida(uf)) {
+            throw new ErroNegocio("UF inválida: informe a sigla de uma das 27 UFs (ex.: SP).");
+        }
+        String ufDoMunicipio = Ufs.doMunicipio(municipio, null);
+        if (ufDoMunicipio != null && !ufDoMunicipio.equals(uf)) {
+            throw new ErroNegocio("O município " + municipio + " é de " + ufDoMunicipio + ", não de " + uf + ".");
+        }
         BigDecimal fatorVendas = fator(p.ajusteVendas());
         BigDecimal fatorCompras = fator(p.ajusteCompras());
         List<DespesaPedida> despesas = p.despesas() == null ? List.of() : p.despesas();
@@ -649,6 +666,13 @@ public class ProjecaoService {
             r.estoque.put("parcelas", p.estoque().parcelas());
             r.estoque.put("mesPrimeiraParcela", p.estoque().mesPrimeiraParcela());
             r.estoque.put("credito", p.estoque().valor().multiply(p.estoque().percentual()).divide(CEM, 2, RoundingMode.HALF_EVEN));
+        }
+        if (props.cenarioCbs() != null && props.cenarioCbs().aliquota() != null && props.cenarioCbs().aliquota().signum() > 0) {
+            BigDecimal ref = props.cenarioCbs().aliquota();
+            l.add("Cenário de 2027: CBS de " + ref.stripTrailingZeros().toPlainString().replace('.', ',') + "% (alíquota de "
+                    + "referência do cenário) reduzida em 0,1 ponto percentual = " + cbsEm2027(ref).stripTrailingZeros().toPlainString()
+                            .replace('.', ',')
+                    + "%, e IBS de 0,05% estadual + 0,05% municipal, como manda o ADCT, art. 127 (EC 132/2023) para 2027 e 2028.");
         }
         l.add("Cenário de 2026 (alíquota de teste): valores informativos – em 2026 a CBS e o IBS de teste não aumentam a carga; a "
                 + "comparação mantém PIS, Cofins e ICMS.");

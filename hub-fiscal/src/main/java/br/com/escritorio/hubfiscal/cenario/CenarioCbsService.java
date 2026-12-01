@@ -97,6 +97,17 @@ public class CenarioCbsService {
         return cenario != null ? cenario.nominalOficial() : new BigDecimal("8.8");
     }
 
+    /**
+     * ADCT, art. 127, parágrafo único (EC 132/2023): em 2027 e 2028 a CBS é cobrada com a alíquota reduzida em 0,1 ponto
+     * percentual (e o IBS a 0,05% + 0,05%). A alíquota do cenário (ex.: TCU 11,3%) é a de referência, cheia.
+     */
+    public static final BigDecimal REDUCAO_CBS_2027_2028 = new BigDecimal("0.1");
+
+    /** CBS do cenário no ano: a de referência, menos 0,1 p.p. em 2027 e 2028 (ex.: 11,3% → 11,2%). */
+    public static BigDecimal cbsNoAno(BigDecimal referencia, int ano) {
+        return ano == 2027 || ano == 2028 ? referencia.subtract(REDUCAO_CBS_2027_2028).max(BigDecimal.ZERO) : referencia;
+    }
+
     private BigDecimal alvo() {
         if (!disponivel()) {
             throw new ErroNegocio("O cenário de CBS não está configurado (hub.cenario-cbs.aliquota no application.yml).");

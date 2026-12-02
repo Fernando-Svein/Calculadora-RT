@@ -59,11 +59,14 @@
       Hub.telaLote(el, {
         titulo: 'Classificação de cClassTrib a partir de SPED e XML',
         texto: 'Lê o cadastro de itens (registro 0200) e os movimentos do SPED, e os itens dos XMLs. Para cada produto ou serviço valida o NCM/NBS, ' +
-          'lista as classificações dos anexos da LC 214/2025, sugere a mais provável, confere o cClassTrib já usado nas notas e aponta o que precisa de revisão.',
+          'lista as classificações dos anexos da LC 214/2025, sugere a mais provável, confere o cClassTrib já usado nas notas e aponta o que precisa de revisão. ' +
+          'Só as saídas são classificadas: notas de entrada (tpNF = 0), notas emitidas por fornecedores e movimentos de entrada do SPED ficam de fora. ' +
+          'Cada filial (CNPJ completo) tem o próprio cadastro.',
         url: '/hub/lote/classificacao',
         comData: true,
+        comEmpresa: true,
         aceita: '.txt,.xml,.zip,.TXT,.XML,.ZIP',
-        dica: 'SPED EFD ICMS/IPI ou EFD Contribuições (.txt), XML de NF-e/NFC-e/NFS-e, ou ZIP com vários arquivos.',
+        dica: 'SPED EFD ICMS/IPI ou EFD Contribuições (.txt), XML de NF-e/NFC-e/NFS-e de saída, ou ZIP com vários arquivos.',
         msgProcessando: 'Arquivos enviados. Classificando os itens na base oficial...',
         mostrar(res, d) {
           res.innerHTML = `<div class="card"><div class="card-cab"><h2>Resultado – ${d.totalItens} item(ns)</h2>
@@ -77,6 +80,12 @@
             placeholder: 'Buscar código, descrição, NCM...',
             colunas: [
               { titulo: 'Status', campo: 'status', render: (l) => comp.status(l.status, l.statusRotulo) },
+              // matriz e filiais (ou várias empresas): cada CNPJ tem o próprio cadastro e o nome costuma ser o mesmo
+              ...(new Set(d.linhas.map((l) => l.donoCnpj)).size > 1 ? [{
+                titulo: 'Empresa (CNPJ)', campo: 'donoCnpj',
+                render: (l) => `<span title="${esc(l.donoNome || '')}">${esc(fmt.cnpj(l.donoCnpj || ''))}</span>`,
+                exportar: (l) => `${l.donoNome || ''} – ${fmt.cnpj(l.donoCnpj || '')}`,
+              }] : []),
               { titulo: 'Código', campo: 'codigo' },
               { titulo: 'Descrição', campo: 'descricao' },
               { titulo: 'NCM/NBS', campo: 'nomenclatura', render: (l) => `<code>${esc(l.nomenclatura || '')}</code>${l.impostoSeletivo ? ' <span class="etq etq-vermelho">IS</span>' : ''}` },

@@ -60,6 +60,18 @@ public class ClassificacaoService {
 
     /** Classifica todos os itens importados, com vigência na {@code data}, avisando o {@code andamento}. */
     public ResultadoClassificacao classificar(Importacao imp, LocalDate data, Andamento andamento) {
+        return classificar(imp, data, null, andamento);
+    }
+
+    /**
+     * Classifica só as saídas ({@link FiltroSaidas}): notas de entrada ficam de fora e, com {@code cnpjEmpresa}, só
+     * entram os XMLs e SPEDs da empresa (matriz e filiais, pela raiz do CNPJ; cada filial com o próprio cadastro).
+     *
+     * @param cnpjEmpresa empresa escolhida na tela; null para não filtrar por emitente
+     */
+    public ResultadoClassificacao classificar(Importacao importada, LocalDate data, String cnpjEmpresa,
+            Andamento andamento) {
+        Importacao imp = FiltroSaidas.aplicar(importada, cnpjEmpresa);
         Map<String, Agregado> agregados = Agregado.agregar(imp);
 
         // análises distintas (NCM/NBS × modelo), em paralelo: cada uma consulta a base e as tabelas oficiais

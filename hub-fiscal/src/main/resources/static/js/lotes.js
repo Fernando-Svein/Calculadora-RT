@@ -26,6 +26,10 @@
     el.innerHTML = comp.cabecalho(cfg.titulo, cfg.texto) +
       `<div class="card"><div data-up></div>
         <div class="linha u-mt-14">
+          ${cfg.comEmpresa ? `<div class="campo u-flex-2-1-320"><label for="lote-empresa">Empresa (emitente das saídas)</label>
+            <select id="lote-empresa" data-empresa><option value="">Carregando empresas...</option></select>
+            <input type="text" data-empresa-cnpj placeholder="CNPJ da empresa" inputmode="text" maxlength="18" hidden>
+            <small class="sutil">Só entram as notas emitidas por ela (matriz e filiais). Notas de fornecedores e de entrada ficam de fora.</small></div>` : ''}
           ${cfg.comData ? `<div class="campo u-flex-0-0-200"><label>Data de referência (vigência)</label><input type="date" data-data value="${Hub.hoje()}"></div>` : ''}
           <button class="btn" data-proc disabled>Processar</button>
           <span class="sutil" data-st role="status" aria-live="polite"></span>
@@ -36,6 +40,20 @@
       aceita: cfg.aceita, titulo: 'Arraste os arquivos aqui ou clique para selecionar', dica: cfg.dica,
       aoMudar: (fs) => { el.querySelector('[data-proc]').disabled = !fs.length; },
     });
+    const selEmpresa = el.querySelector('[data-empresa]');
+    const cnpjOutra = el.querySelector('[data-empresa-cnpj]');
+    if (selEmpresa) {
+      Hub.empresas.listar(true).then((lista) => {
+        if (!selEmpresa.isConnected) return;
+        selEmpresa.innerHTML = '<option value="">Nenhuma (não separa notas de fornecedores)</option>' +
+          lista.map((e) => `<option value="${esc(e.cnpj)}">${esc(e.razaoSocial)} – ${esc(fmt.cnpj(e.cnpj))}</option>`).join('') +
+          '<option value="*">Outra empresa (digitar o CNPJ)</option>';
+      });
+      selEmpresa.onchange = () => {
+        cnpjOutra.hidden = selEmpresa.value !== '*';
+        if (!cnpjOutra.hidden) cnpjOutra.focus();
+      };
+    }
     const barra = el.querySelector('.progresso');
     const st = el.querySelector('[data-st]');
     const res = el.querySelector('[data-res]');
@@ -71,6 +89,10 @@
       const tarefa = novaTarefa();
       const q = new URLSearchParams({ tarefa });
       if (cfg.comData) q.set('data', el.querySelector('[data-data]').value);
+      if (selEmpresa) {
+        const cnpj = selEmpresa.value === '*' ? cnpjOutra.value.trim() : selEmpresa.value;
+        if (cnpj) q.set('empresa', cnpj);
+      }
       let parar = () => {};
       const r = await comp.enviarComProgresso(`${cfg.url}?${q}`, fd, (p) => {
         barra.firstElementChild.style.width = Math.round(p * 100) + '%';

@@ -81,7 +81,7 @@ public final class ParametrizacaoExcel {
         }
         boolean venda = o.cfop() == null || Cfops.venda(o.cfop());
         if (oficial.startsWith("Rejeitada")) {
-            String sug = venda && l.cClassTribSugerido != null && "Aceita".equals(l.oficialSugerido)
+            String sug = venda && l.cClassTribSugerido != null && l.oficialSugerido != null && l.oficialSugerido.startsWith("Aceita")
                     ? " Sugestão do hub para a venda: " + l.cstSugerido + "/" + l.cClassTribSugerido + " (aceita pela Receita)."
                     : "";
             return new Linha(Situacao.CORRIGIR, oficial + "." + sug, l, o, oficial);

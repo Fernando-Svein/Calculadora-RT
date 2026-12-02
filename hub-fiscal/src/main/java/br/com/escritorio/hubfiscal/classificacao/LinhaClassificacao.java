@@ -18,6 +18,8 @@ public class LinhaClassificacao {
 
     public String donoCnpj;
     public String donoNome;
+    /** Atividade da empresa usada na sugestão (perfil pelo CNAE principal do cadastro). */
+    public String atividadeEmpresa;
     public String codigo;
     public String descricao;
     /** "NCM" ou "NBS". */

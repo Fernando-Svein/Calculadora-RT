@@ -42,6 +42,9 @@ public class ConferenciaOficial {
         ACEITA, REJEITADA, NAO_CONFERIDA
     }
 
+    /** Rótulo da combinação aceita (começa com "Aceita": cor verde na planilha). */
+    public static final String ACEITA_ROTULO = "Aceita – NCM compatível";
+
     /** Combinação enviada à calculadora. {@code tipo} é "NCM" ou "NBS". */
     public record Combinacao(String tipo, String codigo, int modelo, String cst, String cClassTrib, int municipio) {
     }
@@ -49,10 +52,13 @@ public class ConferenciaOficial {
     /** Resposta da calculadora para uma combinação; {@code mensagem} traz os erros ou o motivo de não conferir. */
     public record Resultado(Situacao situacao, String mensagem) {
 
-        /** Texto para a planilha e a tela. */
+        /**
+         * Texto para a planilha e a tela. "Aceita" diz só que o NCM/NBS está vinculado ao cClassTrib: a calculadora
+         * não confere a descrição do produto nem os requisitos do anexo (ex.: sifão com o NCM de um dispositivo médico).
+         */
         public String rotulo() {
             return switch (situacao) {
-                case ACEITA -> "Aceita";
+                case ACEITA -> ACEITA_ROTULO;
                 case REJEITADA -> "Rejeitada: " + mensagem;
                 case NAO_CONFERIDA -> "Não conferida: " + mensagem;
             };

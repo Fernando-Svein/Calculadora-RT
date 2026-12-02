@@ -109,10 +109,16 @@ public final class ClassificacaoExcel {
                         + "itens, com a sugestão, o anexo e a fundamentação. Alternativas por item: todas as "
                         + "classificações do anexo para cada NCM/NBS.")
                 .par("Calculadora oficial", "Cada cClassTrib (o das notas e o sugerido) foi enviado à calculadora da "
-                        + "Receita com o NCM/NBS, o CST e o modelo do documento. \"Aceita\" (verde) significa que ela "
-                        + "calcula a combinação; \"Rejeitada\" (vermelho) traz o código e o motivo do erro oficial (ex.: "
-                        + "REG-011). Aceitar não confirma o direito ao benefício: os requisitos do anexo continuam com "
-                        + "o analista.")
+                        + "Receita com o NCM/NBS, o CST e o modelo do documento. \"Aceita – NCM compatível\" (verde) "
+                        + "significa só que o NCM/NBS está vinculado ao cClassTrib: a calculadora NÃO confere a "
+                        + "descrição do produto nem os requisitos do anexo (ex.: um sifão de PVC tem o NCM do "
+                        + "\"conector completo com tampa\" do Anexo IV e é aceito com 200030). \"Rejeitada\" "
+                        + "(vermelho) traz o código e o motivo do erro oficial (ex.: REG-011).")
+                .par("Atividade da empresa", "Nos anexos que descrevem um produto específico (IV e XII dispositivos "
+                        + "médicos, V e XIII acessibilidade, VI nutrição enteral, IX insumos agropecuários, X produções "
+                        + "culturais), o benefício só é a sugestão quando a atividade da empresa (CNAE principal do "
+                        + "cadastro) combina com ele; nos demais casos a sugestão é a tributação integral e o item vai "
+                        + "para \"Revisar\" com o texto do anexo. A atividade usada aparece nos avisos.")
                 .par("Importante", "As sugestões usam as tabelas oficiais da calculadora da Receita (anexos da LC "
                         + "214/2025). Benefícios podem exigir requisitos que não constam dos arquivos (destinatário, "
                         + "finalidade, regime). A decisão final é do responsável técnico. A coluna \"O que revisar\" "
@@ -184,14 +190,14 @@ public final class ClassificacaoExcel {
                 Coluna.textoLongo("Descrição do cClassTrib sugerido", 45), Coluna.texto("Tratamento", 20),
                 Coluna.texto("Anexo LC 214/2025", 45), Coluna.texto("Fundamentação", 30),
                 Coluna.textoLongo("Outras possibilidades (dependem da atividade)", 40),
-                Coluna.textoLongo("Observações", 60)));
+                Coluna.textoLongo("Observações", 60), Coluna.texto("Atividade da empresa (CNAE principal)", 40)));
         List<Object[]> linhas = new ArrayList<>();
         for (LinhaClassificacao l : r.linhas) {
             linhas.add(juntar(valoresPrincipais(l), l.statusRotulo, l.revisar, l.oficialSugerido,
                     EmpresaService.formatarCnpj(l.donoCnpj), l.tipoItemSped, l.tipoNomenclatura, l.descricaoNomenclatura,
                     l.impostoSeletivo ? "Sim" : "", l.origens, l.cfopsSaida, l.cstSugerido, l.descricaoSugerido,
                     l.tratamentoSugerido, l.anexoSugerido, l.fundamentacaoSugerido,
-                    String.join("\n", l.outrasPossibilidades), String.join("\n", l.observacoes)));
+                    String.join("\n", l.outrasPossibilidades), String.join("\n", l.observacoes), l.atividadeEmpresa));
         }
         p.abaTabela("Classificação", cols, linhas, COLUNA_STATUS, COLUNAS_FIXAS);
     }

@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -17,6 +18,8 @@ import br.com.escritorio.hubfiscal.catalogo.Candidata;
 import br.com.escritorio.hubfiscal.catalogo.Candidata.Categoria;
 import br.com.escritorio.hubfiscal.catalogo.CatalogoService;
 import br.com.escritorio.hubfiscal.config.HubProperties;
+import br.com.escritorio.hubfiscal.empresa.Empresa;
+import br.com.escritorio.hubfiscal.empresa.EmpresaRepositorio;
 import br.com.escritorio.hubfiscal.empresa.EmpresaService;
 import br.com.escritorio.hubfiscal.importacao.ImportacaoService.Importacao;
 import br.com.escritorio.hubfiscal.importacao.VendasPorNcm;
@@ -48,13 +51,55 @@ public class ClassificacaoService {
     private final HubProperties props;
     private final RegrasStatus regras;
     private final ConferenciaClassificacao conferenciaLinhas;
+    private final EmpresaRepositorio empresas;
 
     public ClassificacaoService(CatalogoService catalogo, HubProperties props, RegrasStatus regras,
-            ConferenciaClassificacao conferenciaLinhas) {
+            ConferenciaClassificacao conferenciaLinhas, EmpresaRepositorio empresas) {
         this.catalogo = catalogo;
         this.props = props;
         this.regras = regras;
         this.conferenciaLinhas = conferenciaLinhas;
+        this.empresas = empresas;
+    }
+
+    /** Perfil de atividade de uma empresa do lote e o CNAE de onde veio. */
+    record PerfilEmpresa(PerfilAtividade perfil, String cnae, String descricaoCnae) {
+
+        /** "Material de construção / ferragens (CNAE 4744-0/99 – Comércio varejista de ...)". */
+        String texto() {
+            String c = PerfilAtividade.formatarCnae(cnae);
+            return perfil.rotulo() + (c == null ? "" : " (CNAE " + c
+                    + (descricaoCnae == null || descricaoCnae.isBlank() ? "" : " – " + descricaoCnae) + ")");
+        }
+    }
+
+    /**
+     * Perfil pelo CNAE principal do cadastro de empresas (o próprio CNPJ ou, para filial não cadastrada, outra
+     * empresa da mesma raiz). Empresa fora do cadastro ou sem a consulta de CNPJ: {@link PerfilAtividade#SEM_CNAE}.
+     */
+    PerfilEmpresa perfil(String cnpj) {
+        String c = EmpresaService.normalizarCnpj(cnpj);
+        if (c == null || c.isEmpty()) {
+            return new PerfilEmpresa(PerfilAtividade.SEM_CNAE, null, null);
+        }
+        Optional<Empresa> e = empresas.porCnpj(c);
+        if (e.isEmpty() && c.length() == 14) {
+            String raiz = c.substring(0, 8);
+            e = empresas.listar().stream().filter(x -> x.cnpj() != null && x.cnpj().startsWith(raiz))
+                    .filter(x -> cnaePrincipal(x)[0] != null).findFirst();
+        }
+        String[] cnae = e.map(ClassificacaoService::cnaePrincipal).orElse(new String[2]);
+        return new PerfilEmpresa(PerfilAtividade.doCnae(cnae[0]), cnae[0], cnae[1]);
+    }
+
+    /** {código, descrição} do CNAE principal guardado na última consulta de CNPJ. */
+    private static String[] cnaePrincipal(Empresa e) {
+        Object p = e.dadosCadastrais() == null ? null : e.dadosCadastrais().get("cnaePrincipal");
+        if (p instanceof Map<?, ?> m && m.get("codigo") != null) {
+            Object d = m.get("descricao");
+            return new String[] { String.valueOf(m.get("codigo")), d == null ? null : String.valueOf(d) };
+        }
+        return new String[2];
     }
 
 
@@ -104,10 +149,21 @@ public class ClassificacaoService {
 
         Map<String, Map<String, Object>> tabela = catalogo.classificacoes(data);
         andamento.etapa("Montando a classificação dos itens", 0);
+        Map<String, PerfilEmpresa> perfis = new java.util.LinkedHashMap<>();
         for (Agregado a : agregados.values()) {
             ChaveAnalise k = a.chaveAnalise();
-            res.linhas.add(montarLinha(a, k == null ? null : analises.get(k), tabela, data));
+            PerfilEmpresa perfil = perfis.computeIfAbsent(a.donoCnpj == null ? "" : a.donoCnpj, this::perfil);
+            res.linhas.add(montarLinha(a, k == null ? null : analises.get(k), tabela, data, perfil));
         }
+        perfis.forEach((cnpj, p) -> res.avisos.add("Atividade usada na classificação"
+                + (cnpj.isEmpty() ? "" : " de " + EmpresaService.formatarCnpj(cnpj)) + ": " + p.texto()
+                + (p.perfil().anexosLiberadosVazio()
+                        ? ". Benefícios de anexos que descrevem um produto específico (dispositivos médicos, "
+                                + "acessibilidade, insumos agropecuários...) ficam como alternativa a confirmar, com "
+                                + "sugestão de tributação integral."
+                        : ".")
+                + (p.perfil() == PerfilAtividade.SEM_CNAE
+                        ? " Cadastre a empresa com a consulta de CNPJ para o hub usar o CNAE principal." : "")));
         conferenciaLinhas.conferir(res, imp, data, andamento);
         for (LinhaClassificacao l : res.linhas) {
             List<String> codigos = new ArrayList<>();
@@ -130,8 +186,9 @@ public class ClassificacaoService {
 
 
     private LinhaClassificacao montarLinha(Agregado a, AnaliseNomenclatura an, Map<String, Map<String, Object>> tabela,
-            LocalDate data) {
+            LocalDate data, PerfilEmpresa perfil) {
         LinhaClassificacao l = new LinhaClassificacao();
+        l.atividadeEmpresa = perfil.texto();
         l.donoCnpj = a.donoCnpj;
         l.donoNome = a.donoNome;
         l.codigo = a.codigo;
@@ -186,7 +243,10 @@ public class ClassificacaoService {
         // candidatas do anexo, compatíveis com o documento
         List<Candidata> especificas = an.especificas().stream().filter(Candidata::dfeCompativel).toList();
         l.alternativas.addAll(an.especificas());
-        List<Candidata> principais = especificas.stream().filter(c -> !c.condicional()).toList();
+        List<Candidata> semCondicao = especificas.stream().filter(c -> !c.condicional()).toList();
+        // anexos que descrevem um produto específico: só viram sugestão se a atividade da empresa combina
+        List<Candidata> restritas = semCondicao.stream().filter(perfil.perfil()::restringe).toList();
+        List<Candidata> principais = semCondicao.stream().filter(c -> !perfil.perfil().restringe(c)).toList();
         Candidata sugerida = !principais.isEmpty() ? principais.get(0) : null;
         if (sugerida == null) {
             Map<String, Object> integral = tabela.get(RegrasStatus.INTEGRAL);
@@ -207,6 +267,7 @@ public class ClassificacaoService {
         // possibilidades por atividade (principalmente serviços)
         an.situacionais().stream()
                 .filter(c -> c.categoria() == Categoria.BENEFICIO_ATIVIDADE)
+                .filter(c -> perfil.perfil().mostraPossibilidade(c.cClassTrib()))
                 .limit(25)
                 .forEach(c -> l.outrasPossibilidades.add(c.cClassTrib() + " (" + c.reducaoResumo() + ": "
                         + abreviar(c.descricao(), 70) + ")"));
@@ -223,7 +284,8 @@ public class ClassificacaoService {
             }
         }
 
-        return l.definirStatus(regras.avaliar(l, a, an, especificas, principais, sugerida, indicados, tabela));
+        return l.definirStatus(regras.avaliar(l, a, an, especificas, principais, sugerida, indicados, tabela,
+                restritas, perfil.texto()));
     }
 
     static String abreviar(String s, int max) {

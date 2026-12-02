@@ -133,7 +133,7 @@ foreach ($caso in @(
         @('C6', 'REVISAR', 'Aceita', 'benefício não aplicado'),
         @('C7', 'CONFERIDO', 'Aceita', 'tributação integral correta'))) {
     $l = $li[$caso[0]]
-    Add-Resultado $Suite "conferência oficial: $($caso[3]) → $($caso[1]), calculadora '$($caso[2])'" ($l.status -eq $caso[1] -and "$($l.oficialAtual)".StartsWith($caso[2]) -and $l.oficialSugerido -eq 'Aceita' -and ([bool]$l.revisar -eq ($caso[1] -ne 'CONFERIDO'))) ($l | Select-Object status, oficialAtual, oficialSugerido, revisar | ConvertTo-Json -Compress)
+    Add-Resultado $Suite "conferência oficial: $($caso[3]) → $($caso[1]), calculadora '$($caso[2])'" ($l.status -eq $caso[1] -and "$($l.oficialAtual)".StartsWith($caso[2]) -and "$($l.oficialSugerido)".StartsWith('Aceita') -and ([bool]$l.revisar -eq ($caso[1] -ne 'CONFERIDO'))) ($l | Select-Object status, oficialAtual, oficialSugerido, revisar | ConvertTo-Json -Compress)
 }
 # 7 combinações únicas NCM + CST + cClassTrib: as sugestões de C1 e C7 repetem a combinação da própria nota
 Add-Resultado $Suite 'conferência oficial: resumo com aceitas e rejeitadas' ($cf.conferenciaOficial -like '7 combina*3 aceita(s), 4 rejeitada(s), 0 não conferida(s)*') $cf.conferenciaOficial

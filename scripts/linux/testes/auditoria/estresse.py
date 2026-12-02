@@ -215,5 +215,5 @@ if "3" in FASES:
     print("   journal:", log.strip()[:900])
     R["fases"]["3"] = {"respostas": res, "reiniciou": p1 != p0, "log": log.strip()[:1500], "voltouEmS": volta}
 
-json.dump(R, open("/tmp/estresse.json", "w"), ensure_ascii=False, indent=1, default=str)
+json.dump(R, open(__import__("os").path.join(__import__("tempfile").gettempdir(), "estresse.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
 print("fim")

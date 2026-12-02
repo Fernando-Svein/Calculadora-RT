@@ -256,7 +256,8 @@ public class EmpresaService {
 
     // ------------------------------------------------------------------ validação
 
-    private Empresa validar(DadosEmpresa d, String cnpjExistente) {
+    /** Valida e normaliza os dados (sem acessar o banco); visível no pacote para os testes. */
+    Empresa validar(DadosEmpresa d, String cnpjExistente) {
         if (d == null) {
             throw new ErroNegocio("Informe os dados da empresa.");
         }
@@ -275,6 +276,14 @@ public class EmpresaService {
         Integer mun = d.municipio();
         if (mun != null && (mun < 1_000_000 || mun > 9_999_999)) {
             throw new ErroNegocio("Código de município inválido (use o código IBGE de 7 dígitos).");
+        }
+        // os 2 primeiros dígitos do código IBGE são a UF: município e UF precisam combinar (o simulador usa os dois)
+        String ufDoMunicipio = mun == null ? null : br.com.escritorio.hubfiscal.infra.Ufs.doMunicipio(mun, null);
+        if (mun != null && ufDoMunicipio == null) {
+            throw new ErroNegocio("Código de município inválido: " + mun + " não começa com o código de uma UF.");
+        }
+        if (uf != null && ufDoMunicipio != null && !uf.equals(ufDoMunicipio)) {
+            throw new ErroNegocio("O município " + mun + " é de " + ufDoMunicipio + ", não de " + uf + ". Confira a UF ou o município.");
         }
         String regime = d.regime() == null || d.regime().isBlank() ? null : d.regime().trim().toUpperCase(Locale.ROOT);
         if (regime != null) {

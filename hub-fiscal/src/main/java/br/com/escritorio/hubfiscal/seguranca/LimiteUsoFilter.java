@@ -86,14 +86,21 @@ class LimiteUsoFilter extends OncePerRequestFilter {
         };
     }
 
-    /** Conta mais um uso; devolve o momento em que a janela libera, ou null se ainda está dentro do limite. */
-    Instant registrar(String usuario, Categoria cat, Instant agora) {
+    /**
+     * Uso recusado: quando a janela libera e se é a primeira recusa da janela (só ela gera o alerta; antes cada pedido
+     * recusado escrevia uma linha de alerta, e um script insistindo enchia o log com dezenas de milhares por minuto).
+     */
+    record Recusa(Instant libera, boolean primeira) {
+    }
+
+    /** Conta mais um uso; devolve a recusa, ou null se ainda está dentro do limite. */
+    Recusa registrar(String usuario, Categoria cat, Instant agora) {
         if (contagens.size() > 2000) {
             limpar();
         }
         Contagem n = contagens.compute(usuario + "|" + cat, (k, c) -> c == null || agora.isAfter(c.inicio().plus(cat.janela))
                 ? new Contagem(agora, 1) : new Contagem(c.inicio(), c.quantidade() + 1));
-        return n.quantidade() > limite(cat) ? n.inicio().plus(cat.janela) : null;
+        return n.quantidade() > limite(cat) ? new Recusa(n.inicio().plus(cat.janela), n.quantidade() == limite(cat) + 1) : null;
     }
 
     @Override
@@ -104,12 +111,15 @@ class LimiteUsoFilter extends OncePerRequestFilter {
                 ? categoria(req.getMethod(), Ferramentas.caminhoCanonico(req)) : null;
         if (cat != null) {
             UsuarioSessao s = (UsuarioSessao) auth.getPrincipal();
-            Instant libera = registrar(String.valueOf(s.id()), cat, Instant.now());
-            if (libera != null) {
-                long seg = Math.max(1, Duration.between(Instant.now(), libera).toSeconds());
-                alertas.avisar("Limite de uso atingido",
-                        "o usuário \"" + s.login() + "\" passou de " + limite(cat) + " " + cat.descricao + " em "
-                                + cat.janela.toMinutes() + " minuto(s) (último pedido de " + req.getRemoteAddr() + ").");
+            Recusa recusa = registrar(String.valueOf(s.id()), cat, Instant.now());
+            if (recusa != null) {
+                long seg = Math.max(1, Duration.between(Instant.now(), recusa.libera()).toSeconds());
+                if (recusa.primeira()) {
+                    alertas.avisar("Limite de uso atingido",
+                            "o usuário \"" + s.login() + "\" passou de " + limite(cat) + " " + cat.descricao + " em "
+                                    + cat.janela.toMinutes() + " minuto(s) (pedido de " + req.getRemoteAddr()
+                                    + "); os demais pedidos até liberar são recusados sem novo aviso.");
+                }
                 resp.setHeader("Retry-After", String.valueOf(seg));
                 SegurancaConfig.json(resp, 429, "Limite de uso atingido", "Muitos " + cat.descricao
                         + " em pouco tempo. Aguarde " + (seg >= 60 ? (seg / 60 + 1) + " minuto(s)" : seg + " segundo(s)")

@@ -107,4 +107,4 @@ st, b, _ = h.req("POST", "/hub/cenario-cbs/regime-geral?data=2026-02-30", bruto=
 ok("reescala com data impossível: 400", st == 400, (st, b[:200]))
 
 print(f"\nRESULTADO precisao: {res['ok']} OK, {len(res['falhas'])} falha(s)")
-json.dump(res, open("/tmp/precisao.json", "w"), ensure_ascii=False, indent=1)
+json.dump(res, open(__import__("os").path.join(__import__("tempfile").gettempdir(), "precisao.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)

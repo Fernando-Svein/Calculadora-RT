@@ -87,7 +87,11 @@ class ProtecaoAcessoTest {
         for (int i = 0; i < 3; i++) {
             assertNull(f.registrar("1", Categoria.LOTES, t.plusSeconds(i)));
         }
-        assertNotNull(f.registrar("1", Categoria.LOTES, t.plusSeconds(5)), "o 4º lote em 10 minutos é recusado");
+        LimiteUsoFilter.Recusa r = f.registrar("1", Categoria.LOTES, t.plusSeconds(5));
+        assertNotNull(r, "o 4º lote em 10 minutos é recusado");
+        org.junit.jupiter.api.Assertions.assertTrue(r.primeira(), "a primeira recusa da janela gera o alerta");
+        org.junit.jupiter.api.Assertions.assertFalse(f.registrar("1", Categoria.LOTES, t.plusSeconds(6)).primeira(),
+                "as recusas seguintes na mesma janela não repetem o alerta");
         assertNull(f.registrar("2", Categoria.LOTES, t.plusSeconds(5)), "o limite é por usuário");
         assertNull(f.registrar("1", Categoria.LOTES, t.plusSeconds(601)), "depois da janela de 10 minutos libera de novo");
     }

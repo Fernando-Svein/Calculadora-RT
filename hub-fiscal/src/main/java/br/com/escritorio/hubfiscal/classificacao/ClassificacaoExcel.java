@@ -134,9 +134,10 @@ public final class ClassificacaoExcel {
      */
     private static List<Coluna> colunasPrincipais() {
         return List.of(Coluna.texto("Empresa", 26), Coluna.texto("Código do item", 14),
-                Coluna.textoLongo("Descrição do item", 36), Coluna.texto("NCM/NBS", 11), Coluna.texto("CST atual", 8),
-                Coluna.texto("cClassTrib atual", 10), Coluna.texto("cClassTrib sugerido", 10),
-                Coluna.texto("Alternativas do anexo", 24), Coluna.resultado("Calculadora oficial (atual)", 30),
+                Coluna.textoLongo("Descrição do item", 36), Coluna.texto("NCM/NBS", 11), Coluna.texto("CST nas notas", 8),
+                Coluna.texto("cClassTrib nas notas", 10), Coluna.texto("cClassTrib sugerido", 10),
+                Coluna.texto("Alternativas do anexo", 24),
+                Coluna.resultado("Calculadora oficial (cClassTrib das notas)", 30),
                 Coluna.moeda("Valor total"));
     }
 
@@ -159,7 +160,7 @@ public final class ClassificacaoExcel {
     private static void pendencias(Planilha p, ResultadoClassificacao r) {
         List<Coluna> cols = new ArrayList<>(colunasPrincipais());
         cols.addAll(List.of(Coluna.texto("Status", 16), Coluna.textoLongo("O que revisar", 60),
-                Coluna.resultado("Calculadora oficial (sugerido)", 30)));
+                Coluna.resultado("Calculadora oficial (cClassTrib sugerido)", 30)));
         List<Object[]> linhas = r.linhas.stream()
                 .filter(l -> PENDENTES.contains(l.status))
                 .sorted(Comparator.comparingInt((LinhaClassificacao l) -> PENDENTES.indexOf(l.status))
@@ -176,8 +177,8 @@ public final class ClassificacaoExcel {
     private static void classificacao(Planilha p, ResultadoClassificacao r) {
         List<Coluna> cols = new ArrayList<>(colunasPrincipais());
         cols.addAll(List.of(Coluna.texto("Status", 16), Coluna.textoLongo("O que revisar", 60),
-                Coluna.resultado("Calculadora oficial (sugerido)", 30), Coluna.texto("CNPJ", 19),
-                Coluna.texto("Tipo do item (SPED)", 22), Coluna.texto("Nomenclatura", 8),
+                Coluna.resultado("Calculadora oficial (cClassTrib sugerido)", 30), Coluna.texto("CNPJ", 19),
+                Coluna.texto("Tipo do item (SPED)", 22), Coluna.texto("Tipo (NCM ou NBS)", 8),
                 Coluna.texto("Descrição NCM/NBS", 50), Coluna.texto("Imposto Seletivo", 9),
                 Coluna.texto("Origem", 22), Coluna.texto("CFOPs de saída", 14), Coluna.texto("CST sugerido", 8),
                 Coluna.textoLongo("Descrição do cClassTrib sugerido", 45), Coluna.texto("Tratamento", 20),

@@ -77,8 +77,9 @@ class ClassificacaoExcelTest {
 
     /** Ordem pedida pelo escritório, igual nas abas Pendências e Classificação; as demais colunas vêm depois. */
     private static final List<String> ORDEM = List.of("Empresa", "Código do item", "Descrição do item", "NCM/NBS",
-            "CST atual", "cClassTrib atual", "cClassTrib sugerido", "Alternativas do anexo", "Calculadora oficial (atual)",
-            "Valor total", "Status", "O que revisar", "Calculadora oficial (sugerido)");
+            "CST nas notas", "cClassTrib nas notas", "cClassTrib sugerido", "Alternativas do anexo",
+            "Calculadora oficial (cClassTrib das notas)", "Valor total", "Status", "O que revisar",
+            "Calculadora oficial (cClassTrib sugerido)");
 
     @Test
     void colunasNaOrdemDoEscritorio() throws IOException {
@@ -150,7 +151,7 @@ class ClassificacaoExcelTest {
             XSSFCell revisar = (XSSFCell) c.getRow(2).getCell(11);
             assertTrue(revisar.getCellStyle().getWrapText(), "texto longo quebra na célula");
             int colOficial = 8;
-            assertEquals("Calculadora oficial (atual)", texto(c, 0, colOficial));
+            assertEquals("Calculadora oficial (cClassTrib das notas)", texto(c, 0, colOficial));
             XSSFCell rejeitada = null;
             XSSFCell aceita = null;
             for (int i = 1; i <= c.getLastRowNum(); i++) {

@@ -122,8 +122,8 @@ cl = aba("Classificação")
 cab = re.findall(r"<t[^>]*>([^<]*)</t>", re.search(r'<row r="1".*?</row>', cl, re.S).group(0))
 # ordem do escritório (commit 221d76b): Empresa e código primeiro; Status e "O que revisar" continuam na planilha
 ok("colunas Status e \"O que revisar\"", "Status" in cab and "O que revisar" in cab, cab)
-ok("colunas \"Calculadora oficial (atual)\" e \"(sugerido)\"",
-   "Calculadora oficial (atual)" in cab and "Calculadora oficial (sugerido)" in cab, cab)
+ok("colunas \"Calculadora oficial (cClassTrib das notas)\" e \"(cClassTrib sugerido)\"",
+   "Calculadora oficial (cClassTrib das notas)" in cab and "Calculadora oficial (cClassTrib sugerido)" in cab, cab)
 removidas = [c for c in ("Ocorrências", "CFOPs de entrada", "Sugestões por CFOP", "cClassTrib definido (preencher)",
                          "Responsável / data (preencher)") if c in cab]
 ok("sem as colunas removidas (Ocorrências, CFOPs de entrada, Sugestões por CFOP, a preencher)", not removidas, removidas)

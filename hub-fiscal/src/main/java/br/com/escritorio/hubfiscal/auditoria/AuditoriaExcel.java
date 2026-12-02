@@ -62,8 +62,10 @@ public final class AuditoriaExcel {
             resumo.add(new String[] { "IBS calculado", moeda(r.totais.get("calcVIBS")) });
             resumo.add(new String[] { "" });
             resumo.add(new String[] { "Como ler", "Cada item é recalculado na calculadora oficial do Regime Geral com "
-                    + "o CST/cClassTrib e a base do próprio XML. A coluna \"Base calculada (componentes)\" refaz a base "
-                    + "a partir de vProd, frete, seguro, outras despesas, descontos, ICMS, PIS/COFINS etc. Diferenças "
+                    + "o CST/cClassTrib e a base da própria nota. A coluna \"Base de cálculo (refeita pela calculadora)\" "
+                    + "refaz a base a partir do valor dos produtos, frete, seguro, outras despesas, descontos, ICMS, "
+                    + "PIS/COFINS etc. Colunas \"(nota)\" trazem o que está no XML; \"(calculadora)\", o que a Receita "
+                    + "calcula. Diferenças "
                     + "acima de R$ 0,01 aparecem como Divergente. \"Erro de classificação\" indica que a calculadora "
                     + "rejeitou o CST/cClassTrib/NCM do item (ex.: NCM fora do anexo)."
                     + (cenarioCbs == null ? "" : " As colunas do cenário mostram a CBS do mesmo cálculo com a alíquota do cenário, "
@@ -80,17 +82,18 @@ public final class AuditoriaExcel {
                     Coluna.numero("Item"), Coluna.texto("Código", 14), Coluna.texto("Descrição", 36),
                     Coluna.texto("NCM/NBS", 11), Coluna.texto("CFOP", 6), Coluna.texto("CST", 6),
                     Coluna.texto("cClassTrib", 9),
-                    Coluna.moeda("vBC XML"), Coluna.moeda("Base calculada (componentes)"),
-                    Coluna.percentual("pCBS XML"), Coluna.percentual("pCBS calc. (oficial)"),
-                    Coluna.moeda("vCBS XML"), Coluna.moeda("vCBS calc. (oficial)")));
+                    Coluna.moeda("Base de cálculo (nota)"), Coluna.moeda("Base de cálculo (refeita pela calculadora)"),
+                    Coluna.percentual("Alíquota CBS (nota)"), Coluna.percentual("Alíquota CBS (calculadora oficial)"),
+                    Coluna.moeda("Valor CBS (nota)"), Coluna.moeda("Valor CBS (calculadora oficial)")));
             if (cen) {
-                cols.add(Coluna.percentual("pCBS " + rotCen));
-                cols.add(Coluna.moeda("vCBS " + rotCen));
+                cols.add(Coluna.percentual("Alíquota CBS (" + rotCen + ")"));
+                cols.add(Coluna.moeda("Valor CBS (" + rotCen + ")"));
             }
-            cols.addAll(List.of(Coluna.percentual("pIBSUF XML"), Coluna.percentual("pIBSUF calc."),
-                    Coluna.moeda("vIBSUF XML"), Coluna.moeda("vIBSUF calc."),
-                    Coluna.percentual("pIBSMun XML"), Coluna.percentual("pIBSMun calc."),
-                    Coluna.moeda("vIBSMun XML"), Coluna.moeda("vIBSMun calc."),
+            cols.addAll(List.of(Coluna.percentual("Alíquota IBS estadual (nota)"),
+                    Coluna.percentual("Alíquota IBS estadual (calculadora)"),
+                    Coluna.moeda("Valor IBS estadual (nota)"), Coluna.moeda("Valor IBS estadual (calculadora)"),
+                    Coluna.percentual("Alíquota IBS municipal (nota)"), Coluna.percentual("Alíquota IBS municipal (calculadora)"),
+                    Coluna.moeda("Valor IBS municipal (nota)"), Coluna.moeda("Valor IBS municipal (calculadora)"),
                     Coluna.textoLongo("Diferenças", 50), Coluna.textoLongo("Mensagens", 60),
                     Coluna.texto("Memória de cálculo (CBS)", 60), Coluna.texto("Arquivo", 30)));
             List<Object[]> linhas = new ArrayList<>();

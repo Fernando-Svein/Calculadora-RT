@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -233,13 +234,13 @@ public class AuditoriaService {
             if (l.status != StatusAuditoria.OK) {
                 continue;
             }
-            comparar(l, "Base (componentes)", l.xmlVBC, l.calcVBCComponentes);
-            comparar(l, "pCBS", l.xmlPCBS, l.calcPCBS);
-            comparar(l, "vCBS", l.xmlVCBS, l.calcVCBS);
-            comparar(l, "pIBSUF", l.xmlPIBSUF, l.calcPIBSUF);
-            comparar(l, "vIBSUF", l.xmlVIBSUF, l.calcVIBSUF);
-            comparar(l, "pIBSMun", l.xmlPIBSMun, l.calcPIBSMun);
-            comparar(l, "vIBSMun", l.xmlVIBSMun, l.calcVIBSMun);
+            comparar(l, "Base de cálculo (refeita pela calculadora)", false, l.xmlVBC, l.calcVBCComponentes);
+            comparar(l, "Alíquota CBS", true, l.xmlPCBS, l.calcPCBS);
+            comparar(l, "Valor CBS", false, l.xmlVCBS, l.calcVCBS);
+            comparar(l, "Alíquota IBS estadual", true, l.xmlPIBSUF, l.calcPIBSUF);
+            comparar(l, "Valor IBS estadual", false, l.xmlVIBSUF, l.calcVIBSUF);
+            comparar(l, "Alíquota IBS municipal", true, l.xmlPIBSMun, l.calcPIBSMun);
+            comparar(l, "Valor IBS municipal", false, l.xmlVIBSMun, l.calcVIBSMun);
             if (!l.diferencas.isEmpty()) {
                 l.status = StatusAuditoria.DIVERGENTE;
             }
@@ -285,14 +286,24 @@ public class AuditoriaService {
         }
     }
 
-    private static void comparar(LinhaAuditoria l, String campo, BigDecimal xml, BigDecimal calc) {
+    /** Registra a diferença em linguagem de contador: "Alíquota CBS: nota 0,90% × calculadora 0,36%". */
+    private static void comparar(LinhaAuditoria l, String campo, boolean percentual, BigDecimal xml, BigDecimal calc) {
         if (calc == null) {
             return;
         }
         BigDecimal x = zeroSeNulo(xml);
         if (x.subtract(calc).abs().compareTo(TOLERANCIA) > 0) {
-            l.diferencas.add(campo + ": XML " + x.toPlainString() + " × calculado " + calc.toPlainString());
+            l.diferencas.add(campo + ": nota " + formatar(x, percentual) + " × calculadora " + formatar(calc, percentual));
         }
+    }
+
+    private static String formatar(BigDecimal v, boolean percentual) {
+        if (!percentual) {
+            return String.format(Locale.of("pt", "BR"), "R$ %,.2f", v);
+        }
+        // alíquotas com 2 a 4 casas (0,90% / 0,3600% → 0,36%)
+        BigDecimal p = v.stripTrailingZeros();
+        return p.setScale(Math.max(2, p.scale())).toPlainString().replace('.', ',') + "%";
     }
 
     /**

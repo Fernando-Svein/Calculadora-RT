@@ -86,7 +86,7 @@ Add-Resultado $Suite 'auditor: totais lado a lado (68,26 oficial × 857,10 cená
 $x = Invoke-Hub $adm 'GET' "/hub/lote/auditoria/$($a.id)/excel"
 $tmpX = Join-Path ([IO.Path]::GetTempPath()) "auditoria-cenario-$PID.xlsx"; [IO.File]::WriteAllBytes($tmpX, $x.Content.ReadAsByteArrayAsync().Result)
 $z = [IO.Compression.ZipFile]::OpenRead($tmpX); $strings = ($z.Entries | Where-Object FullName -like 'xl/*.xml' | ForEach-Object { $sr = New-Object IO.StreamReader($_.Open()); $sr.ReadToEnd(); $sr.Dispose() }) -join "`n"; $z.Dispose(); Remove-Item $tmpX
-Add-Resultado $Suite 'auditor: planilha com as duas colunas de CBS (oficial e Cenário TCU)' ($strings -like '*vCBS calc. (oficial)*' -and $strings -like '*vCBS Cenário TCU*' -and $strings -like '*CBS calculada – Cenário TCU (11,3%)*') ''
+Add-Resultado $Suite 'auditor: planilha com as duas colunas de CBS (oficial e Cenário TCU)' ($strings -like '*Valor CBS (calculadora oficial)*' -and $strings -like '*Valor CBS (Cenário TCU)*' -and $strings -like '*CBS calculada – Cenário TCU (11,3%)*') ''
 
 # ---------------------------------------------------------------- vendas por NCM (classificação e auditoria)
 $nfeCen = Join-Path $Dados 'nfe-auditoria-cenario.xml'
@@ -140,4 +140,4 @@ Add-Resultado $Suite 'conferência oficial: resumo com aceitas e rejeitadas' ($c
 $x = Invoke-Hub $adm 'GET' "/hub/lote/classificacao/$($cf.id)/excel"
 $tmpC = Join-Path ([IO.Path]::GetTempPath()) "conferencia-$PID.xlsx"; [IO.File]::WriteAllBytes($tmpC, $x.Content.ReadAsByteArrayAsync().Result)
 $z = [IO.Compression.ZipFile]::OpenRead($tmpC); $xmlC = ($z.Entries | Where-Object FullName -like 'xl/*.xml' | ForEach-Object { $sr = New-Object IO.StreamReader($_.Open()); $sr.ReadToEnd(); $sr.Dispose() }) -join "`n"; $z.Dispose(); Remove-Item $tmpC
-Add-Resultado $Suite 'conferência oficial: planilha com "O que revisar" e "Calculadora oficial", sem as colunas a preencher' ($xmlC -like '*O que revisar*' -and $xmlC -like '*Calculadora oficial (atual)*' -and $xmlC -like '*REG-011*' -and $xmlC -notlike '*(preencher)*' -and $xmlC -notlike '*Ocorrências*') ''
+Add-Resultado $Suite 'conferência oficial: planilha com "O que revisar" e "Calculadora oficial", sem as colunas a preencher' ($xmlC -like '*O que revisar*' -and $xmlC -like '*Calculadora oficial (cClassTrib das notas)*' -and $xmlC -like '*REG-011*' -and $xmlC -notlike '*(preencher)*' -and $xmlC -notlike '*Ocorrências*') ''

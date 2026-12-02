@@ -55,7 +55,7 @@ class ConferenciaOficialTest {
                   "detail":"NCM de código 73181500 não vinculada à Classificação Tributária de código 200003 (CBS e IBS)"}]}]}""");
         Map<Combinacao, Resultado> r = new ConferenciaOficial(api, PROPS)
                 .conferir(List.of(ARROZ, PARAFUSO), LocalDate.of(2026, 3, 10), new Andamento());
-        assertEquals("Aceita", r.get(ARROZ).rotulo());
+        assertEquals("Aceita – NCM compatível", r.get(ARROZ).rotulo());
         assertEquals(Situacao.REJEITADA, r.get(PARAFUSO).situacao());
         assertTrue(r.get(PARAFUSO).rotulo().startsWith("Rejeitada: REG-011 – NCM de código 73181500"));
     }

@@ -90,11 +90,11 @@ for cod, nome, status, oficial, trecho in CASOS:
     x = L.get(cod, {})
     revisar = x.get("revisar") or ""
     certo = (x.get("status") == status and (x.get("oficialAtual") or "").startswith(oficial)
-             and x.get("oficialSugerido") == "Aceita" and (trecho in revisar if trecho else not revisar))
+             and (x.get("oficialSugerido") or "").startswith("Aceita") and (trecho in revisar if trecho else not revisar))
     ok(f"{cod} {nome}: {status}, calculadora \"{oficial}\"", certo,
        f"status={x.get('status')} atual={x.get('oficialAtual')} sugerido={x.get('oficialSugerido')} revisar={revisar}")
 ok("SPED: sugestão dos itens sem cClassTrib conferida na calculadora",
-   all(L[c].get("oficialSugerido") == "Aceita" for c in ("P1", "P2")), {c: L[c].get("oficialSugerido") for c in ("P1", "P2")})
+   all((L[c].get("oficialSugerido") or "").startswith("Aceita") for c in ("P1", "P2")), {c: L[c].get("oficialSugerido") for c in ("P1", "P2")})
 ok("SPED: item só de entrada (P6, uso e consumo comprado com CFOP 1556) fica fora: só saídas são classificadas",
    "P6" not in L, L.get("P6", {}).get("status"))
 ok("SPED: item com NCM inválido ou sem NCM não vai à calculadora",
@@ -146,7 +146,7 @@ st, r = lote("2027-06-01", [NFE])
 L = {l["codigo"]: l for l in r.get("linhas", [])}
 ok("lote processado (HTTP 200)", st == 200, r)
 ok("nenhuma combinação \"Não conferida\"", " 0 não conferida(s)" in (r.get("conferenciaOficial") or ""), r.get("conferenciaOficial"))
-ok("C7 aceita e C2 rejeitada (REG-011)", L.get("C7", {}).get("oficialAtual") == "Aceita"
+ok("C7 aceita e C2 rejeitada (REG-011)", (L.get("C7", {}).get("oficialAtual") or "").startswith("Aceita")
    and (L.get("C2", {}).get("oficialAtual") or "").startswith("Rejeitada: REG-011"),
    (L.get("C7", {}).get("oficialAtual"), L.get("C2", {}).get("oficialAtual")))
 

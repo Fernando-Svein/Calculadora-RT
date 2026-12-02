@@ -36,7 +36,20 @@ class RegrasStatus {
     StatusClassificacao avaliar(LinhaClassificacao l, Agregado a, AnaliseNomenclatura an,
             List<Candidata> especificas, List<Candidata> principais, Candidata sugerida, Set<String> indicados,
             Map<String, Map<String, Object>> tabela) {
+        return avaliar(l, a, an, especificas, principais, sugerida, indicados, tabela, List.of(), null);
+    }
+
+    /**
+     * @param restritas benefícios de anexos que descrevem um produto específico e que a atividade da empresa não
+     *                  sustenta ({@link PerfilAtividade}): ficam fora da sugestão e o item vai para revisão
+     * @param atividade texto da atividade da empresa (para a explicação)
+     */
+    StatusClassificacao avaliar(LinhaClassificacao l, Agregado a, AnaliseNomenclatura an,
+            List<Candidata> especificas, List<Candidata> principais, Candidata sugerida, Set<String> indicados,
+            Map<String, Map<String, Object>> tabela, List<Candidata> restritas, String atividade) {
         String atual = l.cClassTribAtual;
+        Candidata restritaAtual = atual == null ? null
+                : restritas.stream().filter(c -> c.cClassTrib().equals(atual)).findFirst().orElse(null);
         boolean beneficioSugerido = sugerida != null && !INTEGRAL.equals(sugerida.cClassTrib());
         List<Candidata> condicionaisAnexo = especificas.stream().filter(Candidata::condicional).toList();
 
@@ -68,9 +81,18 @@ class RegrasStatus {
                         + cstEsperado + " ou o cClassTrib.";
                 return StatusClassificacao.DIVERGENTE;
             }
+            if (restritaAtual != null) {
+                l.revisar = "As notas usam " + itemAnexo(restritaAtual, atual) + ". " + exigencia(restritaAtual)
+                        + " Atividade da empresa: " + atividade + "; para ela a sugestão é " + codigo(sugerida)
+                        + ". Mantenha o " + atual + " só se o produto for o descrito no anexo.";
+                return StatusClassificacao.REVISAR;
+            }
             if (sugerida != null && atual.equals(sugerida.cClassTrib()) || indicados.contains(atual)) {
                 if (beneficioSugerido) {
                     l.observacoes.add("Benefício aplicado – confira se os requisitos legais do anexo são atendidos.");
+                }
+                if (!restritas.isEmpty()) {
+                    l.observacoes.add(possivelBeneficioRestrito(restritas));
                 }
                 return StatusClassificacao.CONFERIDO;
             }
@@ -105,6 +127,10 @@ class RegrasStatus {
                             .collect(Collectors.joining(", ")) + ". Escolha conforme os requisitos."
                     : "Benefício vinculado ao produto (" + sugerida.cClassTrib() + ", " + sugerida.reducaoResumo()
                             + "): confira os requisitos legais antes de aplicar.";
+        } else if (!restritas.isEmpty()) {
+            status = StatusClassificacao.REVISAR;
+            l.revisar = "Sugestão: " + codigo(sugerida) + ". " + possivelBeneficioRestrito(restritas)
+                    + " Atividade da empresa: " + atividade + ".";
         } else {
             status = StatusClassificacao.SUGERIDO;
         }
@@ -151,6 +177,34 @@ class RegrasStatus {
             }
         }
         return sb.append(')').toString();
+    }
+
+    /**
+     * "O NCM também consta do Anexo IV, item 7 ("Conector completo com tampa"): 200030 (Redução 60%) vale só para esse
+     * produto – a calculadora oficial aceita qualquer produto com o NCM. Use-o só se o produto for o descrito."
+     */
+    private static String possivelBeneficioRestrito(List<Candidata> restritas) {
+        String lista = restritas.stream().map(c -> itemAnexo(c, c.cClassTrib())).collect(Collectors.joining("; "));
+        return "O NCM também consta de anexo que descreve um produto específico: " + lista + ". "
+                + exigencia(restritas.get(0)) + " Use o benefício só se o produto for o descrito no anexo.";
+    }
+
+    /** Por que o NCM não basta, conforme o anexo (texto da LC 214/2025). */
+    private static String exigencia(Candidata c) {
+        String requisito = switch (c.anexo() == null ? "" : c.anexo()) {
+            case "IV", "XII" -> "a lei dá o benefício ao dispositivo médico relacionado no anexo";
+            case "V", "XIII" -> "a lei exige dispositivo de acessibilidade próprio para pessoas com deficiência";
+            case "VI" -> "a lei dá o benefício às composições para nutrição enteral e parenteral do anexo";
+            case "IX" -> "a lei exige insumo agropecuário conforme a legislação específica (registro, destino agropecuário)";
+            case "X" -> "a lei dá o benefício aos bens de produções artísticas e culturais do anexo";
+            default -> "a lei dá o benefício ao produto descrito no anexo";
+        };
+        return "No Anexo " + c.anexo() + ", " + requisito + "; o NCM só identifica o produto, e a calculadora oficial "
+                + "aceita qualquer produto com esse NCM.";
+    }
+
+    private static String codigo(Candidata c) {
+        return c == null ? "-" : c.cClassTrib() + " (" + c.reducaoResumo() + ")";
     }
 
     /** Complemento de uma divergência: para qual classificação corrigir. */

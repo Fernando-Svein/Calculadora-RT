@@ -94,7 +94,7 @@ class ClassificacaoExcelTest {
                 assertEquals(1, sh.getPaneInformation().getHorizontalSplitTopRow(), aba + ": cabeçalho congelado");
             }
             assertEquals(13, wb.getSheet("Pendências").getRow(0).getLastCellNum());
-            assertEquals(27, wb.getSheet("Classificação").getRow(0).getLastCellNum(), "nenhuma coluna perdida");
+            assertEquals(28, wb.getSheet("Classificação").getRow(0).getLastCellNum(), "nenhuma coluna perdida");
         }
     }
 

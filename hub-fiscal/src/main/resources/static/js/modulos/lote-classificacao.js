@@ -29,6 +29,7 @@
         <dl class="dl">
           <dt>${esc(l.tipoNomenclatura || 'NCM/NBS')}</dt><dd><code>${esc(l.nomenclatura || '–')}</code> ${esc(l.descricaoNomenclatura || '')}</dd>
           <dt>Tipo (SPED)</dt><dd>${esc(l.tipoItemSped || '–')}</dd>
+          ${l.atividadeEmpresa ? `<dt>Atividade da empresa</dt><dd>${esc(l.atividadeEmpresa)}</dd>` : ''}
           <dt>Origem</dt><dd>${esc(l.origens)}</dd>
           <dt>CFOPs</dt><dd>saída: ${esc(l.cfopsSaida || '–')} · entrada: ${esc(l.cfopsEntrada || '–')}</dd>
           <dt>Sugestão</dt><dd><strong>${esc(l.cClassTribSugerido || '–')}</strong> ${esc(l.descricaoSugerido || '')}</dd>

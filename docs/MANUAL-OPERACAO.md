@@ -415,6 +415,7 @@ Rodadas anteriores (24–25/11): auditoria de segurança (CSP, proxy com caminho
 | 29/11 | `ab653c3` … `45787ff` | 1ª auditoria completa: notas canceladas e repetidas, fila de lotes grandes, segurança, 5S |
 | 30/11 | `e495b85` … `db8e23d` | projeção do IBS/CBS e estudo comparativo em PDF; ICMS completo do SPED; envio de até 1000 arquivos; seletor CBS como fonte única |
 | 01/12 | `93dbd5a` … | 2ª auditoria: correções da projeção (memória, escrituração repetida, ICMS de filiais, PDF), CBS de 2027/2028 com a redução do ADCT |
+| 02/12 | `14ad0ea` … | Excel em linguagem de contador; classificação só das saídas da empresa escolhida; **atividade da empresa (CNAE) na classificação** |
 
 Destaques de uso:
 
@@ -426,6 +427,14 @@ Destaques de uso:
 - **Lotes (classificação e auditoria):** planilha Excel; quadro e aba **Vendas por NCM** (seção 11); auditor com CBS a
   0,9% e no cenário TCU lado a lado.
 - **Situação do sistema:** datas da base, botão "Atualizar agora".
+- **Classificação × atividade da empresa (02/12):** nos anexos que descrevem um produto específico (IV e XII
+  dispositivos médicos, V e XIII acessibilidade, VI nutrição enteral, IX insumos agropecuários, X produções culturais)
+  o NCM não basta: a LC 214/2025 dá o benefício ao produto "relacionado no Anexo" (ex.: Anexo IV, item 7, "conector
+  completo com tampa", NCM 3917.40.90 – o mesmo de sifões e conexões de PVC). A calculadora oficial só confere o NCM
+  ("Aceita – NCM compatível"). O hub usa o **CNAE principal** do cadastro (consulta de CNPJ) para escolher a sugestão:
+  farmácia/saúde → dispositivos médicos e acessibilidade; agro → insumos agropecuários; demais (ou sem CNAE) →
+  tributação integral, com o benefício como alternativa e o item em "Revisar". Tabela de CNAEs em
+  `classificacao/PerfilAtividade.java`. Para o hub usar o CNAE, cadastre a empresa com a consulta de CNPJ.
 
 ## 11. Vendas por NCM – o que entra
 

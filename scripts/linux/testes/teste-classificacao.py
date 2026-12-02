@@ -94,11 +94,13 @@ for cod, nome, status, oficial, trecho in CASOS:
     ok(f"{cod} {nome}: {status}, calculadora \"{oficial}\"", certo,
        f"status={x.get('status')} atual={x.get('oficialAtual')} sugerido={x.get('oficialSugerido')} revisar={revisar}")
 ok("SPED: sugestão dos itens sem cClassTrib conferida na calculadora",
-   all(L[c].get("oficialSugerido") == "Aceita" for c in ("P1", "P2", "P6")), {c: L[c].get("oficialSugerido") for c in ("P1", "P2", "P6")})
+   all(L[c].get("oficialSugerido") == "Aceita" for c in ("P1", "P2")), {c: L[c].get("oficialSugerido") for c in ("P1", "P2")})
+ok("SPED: item só de entrada (P6, uso e consumo comprado com CFOP 1556) fica fora: só saídas são classificadas",
+   "P6" not in L, L.get("P6", {}).get("status"))
 ok("SPED: item com NCM inválido ou sem NCM não vai à calculadora",
    not L["P5"].get("oficialSugerido") and not L["P3"].get("oficialSugerido"), (L["P5"].get("oficialSugerido"), L["P3"].get("oficialSugerido")))
-ok("resumo: 5 aceitas, 4 rejeitadas, 0 não conferidas",
-   "5 aceita(s), 4 rejeitada(s), 0 não conferida(s)" in (r.get("conferenciaOficial") or ""), r.get("conferenciaOficial"))
+ok("resumo: 4 aceitas, 4 rejeitadas, 0 não conferidas",
+   "4 aceita(s), 4 rejeitada(s), 0 não conferida(s)" in (r.get("conferenciaOficial") or ""), r.get("conferenciaOficial"))
 
 # ------------------------------------------------------------------ planilha
 print("\n==> Planilha Excel")
@@ -118,7 +120,8 @@ def aba(nome):
 
 cl = aba("Classificação")
 cab = re.findall(r"<t[^>]*>([^<]*)</t>", re.search(r'<row r="1".*?</row>', cl, re.S).group(0))
-ok("colunas Status e \"O que revisar\" no início", cab[:2] == ["Status", "O que revisar"], cab[:2])
+# ordem do escritório (commit 221d76b): Empresa e código primeiro; Status e "O que revisar" continuam na planilha
+ok("colunas Status e \"O que revisar\"", "Status" in cab and "O que revisar" in cab, cab)
 ok("colunas \"Calculadora oficial (cClassTrib das notas)\" e \"(cClassTrib sugerido)\"",
    "Calculadora oficial (cClassTrib das notas)" in cab and "Calculadora oficial (cClassTrib sugerido)" in cab, cab)
 removidas = [c for c in ("Ocorrências", "CFOPs de entrada", "Sugestões por CFOP", "cClassTrib definido (preencher)",

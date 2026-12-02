@@ -106,13 +106,17 @@ final class Agregado {
         return null;
     }
 
-    /** Junta cadastro e movimentos do SPED e itens dos XMLs por contribuinte + código do item. */
+    /**
+     * Junta cadastro e movimentos do SPED e itens dos XMLs por contribuinte + código do item. Notas canceladas ou não
+     * autorizadas (situação preenchida: evento de cancelamento no lote, cStat diferente de 100/150) não contam: não
+     * houve a operação.
+     */
     static Map<String, Agregado> agregar(Importacao imp) {
         Map<String, Agregado> agregados = new LinkedHashMap<>();
         List<ItemFiscal> todos = new ArrayList<>();
         todos.addAll(imp.cadastroSped());
         todos.addAll(imp.movimentosSped());
-        todos.addAll(imp.itensXml());
+        imp.documentos.stream().filter(d -> d.situacao == null).forEach(d -> todos.addAll(d.itens));
         for (ItemFiscal it : todos) {
             if (it.codigo == null && it.ncm == null && it.nbs == null) {
                 continue;

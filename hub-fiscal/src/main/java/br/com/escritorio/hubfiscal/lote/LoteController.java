@@ -26,6 +26,7 @@ import br.com.escritorio.hubfiscal.classificacao.ClassificacaoExcel;
 import br.com.escritorio.hubfiscal.classificacao.ClassificacaoService;
 import br.com.escritorio.hubfiscal.classificacao.ParametrizacaoExcel;
 import br.com.escritorio.hubfiscal.classificacao.ResultadoClassificacao;
+import br.com.escritorio.hubfiscal.config.ErroHandler.ErroNegocio;
 import br.com.escritorio.hubfiscal.empresa.EmpresaService;
 import br.com.escritorio.hubfiscal.importacao.ImportacaoService;
 import br.com.escritorio.hubfiscal.importacao.ImportacaoService.Importacao;
@@ -78,18 +79,26 @@ public class LoteController {
     }
 
     /**
-     * Classificação de cClassTrib a partir de SPED/XML. {@code tarefa} (opcional, gerado pela tela) permite acompanhar o
-     * andamento em {@code /hub/lote/andamento/{tarefa}} enquanto esta requisição não responde.
+     * Classificação de cClassTrib a partir de SPED/XML, só das saídas. {@code tarefa} (opcional, gerado pela tela)
+     * permite acompanhar o andamento em {@code /hub/lote/andamento/{tarefa}} enquanto esta requisição não responde.
+     * {@code empresa} (CNPJ, opcional): só entram as notas emitidas por ela (matriz e filiais); as demais são entradas.
      */
     @PostMapping("/classificacao")
     public ResultadoClassificacao classificar(@RequestParam("arquivos") List<MultipartFile> arquivos,
             @RequestParam(required = false) LocalDate data, @RequestParam(required = false) String tarefa,
+            @RequestParam(required = false) String empresa,
             @AuthenticationPrincipal UsuarioSessao usuario, HttpServletResponse resposta) {
+        String cnpjEmpresa = EmpresaService.normalizarCnpj(empresa);
+        if (cnpjEmpresa != null && !cnpjEmpresa.isEmpty() && !EmpresaService.cnpjValido(cnpjEmpresa)
+                && !(cnpjEmpresa.length() == 11 && cnpjEmpresa.chars().allMatch(Character::isDigit))) {
+            throw new ErroNegocio("CNPJ da empresa inválido: " + empresa);
+        }
         return fila.executar(usuario.id(), tarefa, andamento -> {
             andamento.etapa("Lendo os arquivos", 0);
             Importacao imp = importacao.importar(arquivos, andamento);
             separarEmpresas(imp, usuario, resposta);
-            ResultadoClassificacao r = classificacao.classificar(imp, data == null ? LocalDate.now() : data, andamento);
+            ResultadoClassificacao r = classificacao.classificar(imp, data == null ? LocalDate.now() : data,
+                    cnpjEmpresa == null || cnpjEmpresa.isEmpty() ? null : cnpjEmpresa, andamento);
             r.id = store.guardar(r, usuario.id());
             return r;
         });

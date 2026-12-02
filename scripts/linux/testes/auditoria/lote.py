@@ -264,12 +264,27 @@ elif "D" in SEC:
     real = (DADOS / "real.zip").read_bytes()
     esperado = defaultdict(lambda: defaultdict(lambda: [0, Decimal(0)]))
     com_ibscbs = sem_ibscbs = notas = eventos = 0
+    # notas canceladas por evento homologado (110111/110112 com cStat 135/136/155) e não autorizadas não contam:
+    # a classificação só considera operações que existiram
     with zipfile.ZipFile(io.BytesIO(real)) as zf:
-        for n in zf.namelist():
-            raiz = ET.fromstring(zf.read(n))
+        xmls = [ET.fromstring(zf.read(n)) for n in zf.namelist()]
+    canceladas = set()
+    for raiz in xmls:
+        ev = raiz.find(f".//{NS}infEvento")
+        ret = raiz.find(f".//{NS}retEvento/{NS}infEvento")
+        if (raiz.find(f".//{NS}infNFe") is None and ev is not None and ev.findtext(f"{NS}tpEvento") in ("110111", "110112")
+                and ret is not None and ret.findtext(f"{NS}cStat") in ("135", "136", "155")):
+            canceladas.add(ev.findtext(f"{NS}chNFe"))
+    ignoradas = 0
+    if True:
+        for raiz in xmls:
             inf = raiz.find(f".//{NS}infNFe")
             if inf is None:
                 eventos += 1
+                continue
+            cstat = raiz.findtext(f".//{NS}protNFe/{NS}infProt/{NS}cStat")
+            if inf.get("Id", "")[3:] in canceladas or (cstat is not None and cstat not in ("100", "150")):
+                ignoradas += 1
                 continue
             notas += 1
             emit = inf.find(f"{NS}emit/{NS}CNPJ").text
@@ -283,10 +298,13 @@ elif "D" in SEC:
                 e = esperado[(emit, prod.findtext(f"{NS}cProd"))][(prod.findtext(f"{NS}CFOP"), cst, cc)]
                 e[0] += 1
                 e[1] += Decimal(prod.findtext(f"{NS}vProd"))
-    print(f"   leitor independente: {notas} NF-e, {eventos} eventos, {len(esperado)} produtos, itens com IBSCBS {com_ibscbs}, sem {sem_ibscbs}")
+    print(f"   leitor independente: {notas} NF-e válidas, {ignoradas} canceladas/não autorizadas, {eventos} eventos, "
+          f"{len(esperado)} produtos, itens com IBSCBS {com_ibscbs}, sem {sem_ibscbs}")
     caso("NF-e reais: pares CFOP/CST/cClassTrib e valores por produto", [("real.zip", real)], [200], conferir=conferir_real)
     print("   ", json.dumps(OUT.get("real", {}), ensure_ascii=False, default=str)[:1500])
 
 print()
 print(f"RESULTADO lote: {len(OUT['casos']) - len(OUT['falhas'])}/{len(OUT['casos'])} casos OK")
-json.dump(OUT, open(f"/tmp/lote-{SEC}.json", "w"), ensure_ascii=False, indent=1, default=str)
+import tempfile
+json.dump(OUT, open(os.path.join(tempfile.gettempdir(), f"lote-{SEC}.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1,
+          default=str)

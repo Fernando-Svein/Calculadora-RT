@@ -75,9 +75,9 @@
       </div>
       <div data-revisao></div><div data-resultado></div>`;
     const up = comp.upload(el.querySelector('[data-up]'), {
-      aceita: '.txt,.xml,.zip,.pdf,.TXT,.XML,.ZIP,.PDF',
+      aceita: '.txt,.xml,.zip,.rar,.pdf,.TXT,.XML,.ZIP,.RAR,.PDF',
       titulo: 'Arraste os arquivos aqui ou clique para selecionar',
-      dica: 'EFD ICMS/IPI e EFD Contribuições (.txt) de cada mês, XMLs de entrada e saída (soltos ou em ZIP), ECD, ECF e balancete/DRE em PDF do sistema contábil.',
+      dica: 'EFD ICMS/IPI e EFD Contribuições (.txt) de cada mês, XMLs de entrada e saída (soltos ou em ZIP/RAR), ECD, ECF e balancete/DRE em PDF do sistema contábil.',
       aoMudar: (fs) => { el.querySelector('[data-ler]').disabled = !fs.length; },
     });
     const st = el.querySelector('[data-st]');

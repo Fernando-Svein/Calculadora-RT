@@ -66,8 +66,8 @@
         url: '/hub/lote/classificacao',
         comData: true,
         comEmpresa: true,
-        aceita: '.txt,.xml,.zip,.TXT,.XML,.ZIP',
-        dica: 'SPED EFD ICMS/IPI ou EFD Contribuições (.txt), XML de NF-e/NFC-e/NFS-e de saída, ou ZIP com vários arquivos.',
+        aceita: '.txt,.xml,.zip,.rar,.TXT,.XML,.ZIP,.RAR',
+        dica: 'SPED EFD ICMS/IPI ou EFD Contribuições (.txt), XML de NF-e/NFC-e/NFS-e de saída, ou ZIP/RAR com vários arquivos (pode ter pastas dentro).',
         msgProcessando: 'Arquivos enviados. Classificando os itens na base oficial...',
         mostrar(res, d) {
           res.innerHTML = `<div class="card"><div class="card-cab"><h2>Resultado – ${d.totalItens} item(ns)</h2>

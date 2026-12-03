@@ -48,7 +48,7 @@
         <div class="card">
           <div class="card-cab"><h3>Operação</h3><div class="acoes">
             <button class="btn btn-sec btn-peq" type="button" data-importar title="Lê NCM/NBS, CST, cClassTrib, quantidades e valores dos documentos">${Hub.icone('importar')} Importar XML/SPED</button>
-            <input type="file" data-arq-importar hidden multiple accept=".xml,.zip,.txt,.XML,.ZIP,.TXT" aria-label="Arquivos XML, ZIP ou SPED para importar">
+            <input type="file" data-arq-importar hidden multiple accept=".xml,.zip,.rar,.txt,.XML,.ZIP,.RAR,.TXT" aria-label="Arquivos XML, ZIP, RAR ou SPED para importar">
             <button class="btn btn-sec btn-peq" data-exemplo>Carregar exemplo</button>
             <button class="btn btn-sec btn-peq" data-json-env>Ver dados técnicos</button></div></div>
           <div class="grade g4">

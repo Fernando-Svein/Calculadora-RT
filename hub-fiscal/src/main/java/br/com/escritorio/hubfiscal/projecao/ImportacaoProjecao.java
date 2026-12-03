@@ -32,6 +32,8 @@ import br.com.escritorio.hubfiscal.empresa.EmpresaService;
 import br.com.escritorio.hubfiscal.importacao.BalancetePdfParser;
 import br.com.escritorio.hubfiscal.importacao.ContabilParser;
 import br.com.escritorio.hubfiscal.importacao.DocumentoFiscal;
+import br.com.escritorio.hubfiscal.importacao.ExtratorRar;
+import br.com.escritorio.hubfiscal.importacao.ImportacaoService;
 import br.com.escritorio.hubfiscal.importacao.ItemFiscal;
 import br.com.escritorio.hubfiscal.importacao.LancamentoFiscal;
 import br.com.escritorio.hubfiscal.importacao.SpedParser;
@@ -174,7 +176,7 @@ public class ImportacaoProjecao {
                 return;
             }
             int n = 0;
-            try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(fonte.abrir(), 1 << 16))) {
+            try (ZipInputStream zip = ImportacaoService.abrirZip(new BufferedInputStream(fonte.abrir(), 1 << 16))) {
                 ZipEntry e;
                 while ((e = zip.getNextEntry()) != null) {
                     if (!e.isDirectory()) {
@@ -188,6 +190,27 @@ public class ImportacaoProjecao {
                 l.dados.avisos.add(nome + ": ZIP incompleto ou corrompido. Foram lidos " + n + " arquivo(s) antes do erro.");
             }
             l.dados.arquivos.put(nome, "ZIP com " + n + " arquivo(s)");
+            return;
+        }
+        if (ExtratorRar.pareceRar(inicio)) {
+            if (profundidade > 3) {
+                l.dados.arquivos.put(nome, "RAR aninhado demais – ignorado");
+                return;
+            }
+            ExtratorRar.Resultado r = ExtratorRar.extrair(fonte, LIMITE_TOTAL - l.bytes, LIMITE_ARQUIVOS - l.arquivos,
+                    (n, arq) -> {
+                        // a pasta do RAR é apagada ao fim da extração: cada arquivo vai para um temporário da leitura
+                        Path tmp;
+                        try (InputStream in = Files.newInputStream(arq)) {
+                            tmp = l.temporario(in);
+                        }
+                        processar(l, nome + "/" + n, () -> Files.newInputStream(tmp), Files.size(tmp), tmp,
+                                profundidade + 1);
+                    });
+            if (r.aviso() != null) {
+                l.dados.avisos.add(nome + ": " + r.aviso());
+            }
+            l.dados.arquivos.put(nome, "RAR com " + r.arquivos() + " arquivo(s)");
             return;
         }
         String contabil = ContabilParser.formato(inicio);
@@ -221,7 +244,7 @@ public class ImportacaoProjecao {
             }
             return;
         }
-        l.dados.arquivos.put(nome, "Formato não reconhecido – ignorado (aceitos: SPED, ECD, ECF, XML, ZIP e PDF)");
+        l.dados.arquivos.put(nome, "Formato não reconhecido – ignorado (aceitos: SPED, ECD, ECF, XML, ZIP, RAR e PDF)");
     }
 
     // ------------------------------------------------------------------ consolidação

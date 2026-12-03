@@ -40,6 +40,7 @@ principal() {
   ok "Arquivos de $RAIZ pertencem a $USUARIO_SERVICO"
 
   instalar_java || morrer "Não foi possível instalar o Java 25"
+  instalar_leitor_rar
   chown -R "$USUARIO_SERVICO:$USUARIO_SERVICO" "$RAIZ/tools"
 
   baixar_calculadoras || morrer "Não foi possível baixar as calculadoras da Receita"

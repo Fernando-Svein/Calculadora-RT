@@ -4,6 +4,9 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -31,6 +34,20 @@ public class ImportacaoService {
     private static final int LIMITE_ARQUIVOS = 200_000;
     /** Maior arquivo dentro de um ZIP: o mesmo limite do envio direto (spring.servlet.multipart.max-file-size). */
     static final long LIMITE_POR_ARQUIVO = 300L * 1024 * 1024;
+
+    /**
+     * Codificação dos nomes dentro do ZIP que não marcam UTF-8. O "Enviar para → Pasta compactada" do Windows grava os
+     * nomes de pastas e arquivos no código de página do DOS (CP850 no Brasil): com o padrão do Java (UTF-8), uma pasta
+     * "NOTAS SAÍDAS" ou "Março" dentro do ZIP fazia a leitura parar no primeiro nome ("invalid LOC header") e nenhum
+     * XML era lido. Nomes marcados como UTF-8 (7-Zip, WinRAR, Mac, Linux) continuam lidos em UTF-8.
+     */
+    public static final Charset NOMES_ZIP = Charset.isSupported("IBM850") ? Charset.forName("IBM850")
+            : StandardCharsets.ISO_8859_1;
+
+    /** Lê um ZIP aceitando nomes em UTF-8 e no padrão do Windows (pastas e subpastas com acento). */
+    public static ZipInputStream abrirZip(InputStream in) {
+        return new ZipInputStream(in, NOMES_ZIP);
+    }
 
     /** Tudo o que foi lido de um lote de arquivos. */
     public static class Importacao {
@@ -147,7 +164,7 @@ public class ImportacaoService {
                 return;
             }
             int n = 0;
-            try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(conteudo))) {
+            try (ZipInputStream zip = abrirZip(new ByteArrayInputStream(conteudo))) {
                 ZipEntry e;
                 while ((e = zip.getNextEntry()) != null) {
                     if (e.isDirectory()) {
@@ -163,6 +180,26 @@ public class ImportacaoService {
                         + " arquivo(s) antes do erro; gere o ZIP de novo para conferir os demais.");
             }
             imp.arquivos.put(nome, "ZIP com " + n + " arquivo(s)");
+            return;
+        }
+        if (ExtratorRar.pareceRar(conteudo)) {
+            if (profundidade > 3) {
+                imp.arquivos.put(nome, "RAR aninhado demais – ignorado");
+                return;
+            }
+            ExtratorRar.Resultado r = ExtratorRar.extrair(() -> new ByteArrayInputStream(conteudo),
+                    LIMITE_DESCOMPACTADO - imp.bytesLidos, LIMITE_ARQUIVOS - imp.quantidadeArquivos, (n, arq) -> {
+                        if (Files.size(arq) > LIMITE_POR_ARQUIVO) {
+                            throw new ErroNegocio("Arquivo dentro do RAR maior que 300 MB. Envie-o separado ou divida o RAR.");
+                        }
+                        byte[] dados = Files.readAllBytes(arq);
+                        imp.consumir(dados.length);
+                        processar(imp, nome + "/" + n, dados, profundidade + 1);
+                    });
+            if (r.aviso() != null) {
+                imp.avisos.add(nome + ": " + r.aviso());
+            }
+            imp.arquivos.put(nome, "RAR com " + r.arquivos() + " arquivo(s)");
             return;
         }
         if (SpedParser.pareceSped(conteudo)) {

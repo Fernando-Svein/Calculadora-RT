@@ -26,12 +26,12 @@
     render(el) {
       Hub.telaLote(el, {
         titulo: 'Auditoria do IBS/CBS dos documentos fiscais',
-        texto: 'Envie os XMLs (ou um ZIP). Cada item com grupo IBSCBS é recalculado na calculadora oficial do Regime Geral com o mesmo CST/cClassTrib, ' +
+        texto: 'Envie os XMLs (ou um ZIP/RAR). Cada item com grupo IBSCBS é recalculado na calculadora oficial do Regime Geral com o mesmo CST/cClassTrib, ' +
           'e a base é refeita a partir dos componentes da nota (produtos, frete, descontos, ICMS, PIS/COFINS...). Diferenças acima de R$ 0,01 são apontadas.',
         url: '/hub/lote/auditoria',
         comData: false,
-        aceita: '.xml,.zip,.XML,.ZIP',
-        dica: 'XML de NF-e, NFC-e ou NFS-e (padrão nacional), ou ZIP com vários XMLs.',
+        aceita: '.xml,.zip,.rar,.XML,.ZIP,.RAR',
+        dica: 'XML de NF-e, NFC-e ou NFS-e (padrão nacional), ou ZIP/RAR com vários XMLs (pode ter pastas dentro).',
         msgProcessando: 'Arquivos enviados. Recalculando os documentos na calculadora oficial...',
         mostrar(res, d) {
           // trocou o seletor CBS do topo: a mesma auditoria é redesenhada (com ou sem a CBS do cenário)

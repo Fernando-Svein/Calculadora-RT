@@ -354,6 +354,19 @@ gravar_agendamento() {
     "$HORARIO_ATUALIZACAO" "$(date +%Y-%m-%dT%H:%M:%S)" >"$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$ARQUIVO_AGENDAMENTO"
 }
 
+# ---------------------------------------------------------------- leitura de RAR
+# O Java não lê RAR: o hub usa o 7-Zip (pacote 7zip, Ubuntu 22.10+/Debian 12+) ou, sem ele, o bsdtar
+# (libarchive-tools, presente em todas as versões). Os dois leem RAR4 e RAR5. Falha aqui não impede o resto:
+# sem nenhum dos dois, o hub só avisa que não abriu o RAR.
+instalar_leitor_rar() {
+  if command -v 7z >/dev/null || command -v 7zz >/dev/null || command -v bsdtar >/dev/null; then return 0; fi
+  etapa "Instalando o leitor de RAR (7-Zip)"
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq 7zip >/dev/null 2>&1 \
+    || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libarchive-tools >/dev/null 2>&1 \
+    || { aviso "Não foi possível instalar o 7-Zip nem o bsdtar: arquivos RAR não serão lidos (ZIP continua normal)"; return 0; }
+  ok "Leitor de RAR instalado"
+}
+
 # ---------------------------------------------------------------- Java 25 (Eclipse Temurin, portátil)
 instalar_java() {
   if [[ -x "$JAVA_HOME_HUB/bin/java" ]]; then ok "Java 25 já instalado ($(readlink "$JAVA_HOME_HUB"))"; return 0; fi

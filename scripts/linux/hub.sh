@@ -202,6 +202,7 @@ depois_atualizar_hub() {
   local pkg faltam=()
   for pkg in sqlite3 gpg:gnupg rsync; do command -v "${pkg%%:*}" >/dev/null || faltam+=("${pkg##*:}"); done
   [[ ${#faltam[@]} -gt 0 ]] && { DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${faltam[@]}" >/dev/null || true; }
+  instalar_leitor_rar
   escrever_unidade_hub
   configurar_logs_e_backup
   configurar_seguranca

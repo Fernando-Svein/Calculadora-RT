@@ -127,6 +127,88 @@ class ImportacaoTest {
     }
 
     @Test
+    void zipDoWindowsComSubpastasAcentuadas() throws IOException {
+        // "Enviar para → Pasta compactada" grava os nomes em CP850, sem a marca de UTF-8; antes nenhum XML era lido
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        try (ZipOutputStream z = new ZipOutputStream(b, java.nio.charset.Charset.forName("IBM850"))) {
+            z.putNextEntry(new ZipEntry("NOTAS SAÍDAS/"));
+            z.closeEntry();
+            z.putNextEntry(new ZipEntry("NOTAS SAÍDAS/Março/n1.xml"));
+            z.write(nfe(1, "100"));
+            z.closeEntry();
+            z.putNextEntry(new ZipEntry("NOTAS SAÍDAS/Março/Devoluções/n2.xml"));
+            z.write(nfe(2, "100"));
+            z.closeEntry();
+        }
+        Importacao imp = servico.importar(List.of(arquivo("saidas.zip", b.toByteArray())));
+        assertEquals(2, imp.documentos.size(), imp.arquivos + " " + imp.avisos);
+        assertTrue(imp.arquivos.containsKey("saidas.zip/NOTAS SAÍDAS/Março/Devoluções/n2.xml"), imp.arquivos.toString());
+        assertTrue(imp.avisos.isEmpty(), imp.avisos.toString());
+        // ZIP com nomes em UTF-8 (7-Zip, WinRAR, Mac) e subpastas continua lido
+        Importacao utf8 = servico.importar(List.of(arquivo("u.zip",
+                zip(new String[] { "Saídas/Março/n3.xml", "Saídas/Abril/sub/n4.xml" }, nfe(3, "100"), nfe(4, "100")))));
+        assertEquals(2, utf8.documentos.size(), utf8.arquivos.toString());
+        assertTrue(utf8.arquivos.containsKey("u.zip/Saídas/Março/n3.xml"), utf8.arquivos.toString());
+    }
+
+    /**
+     * RAR4 sem compressão ("store"), montado byte a byte: o 7-Zip lê RAR mas não cria, e assim o teste não depende de
+     * um binário no repositório. Nomes com "/" e sistema de origem Unix.
+     */
+    static byte[] rar(String[] nomes, byte[]... conteudos) {
+        ByteArrayOutputStream b = new ByteArrayOutputStream();
+        b.writeBytes(new byte[] { 'R', 'a', 'r', '!', 0x1A, 0x07, 0x00 });
+        java.nio.ByteBuffer main = java.nio.ByteBuffer.allocate(13).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        main.putShort((short) 0).put((byte) 0x73).putShort((short) 0).putShort((short) 13).putShort((short) 0).putInt(0);
+        b.writeBytes(comCrc(main.array()));
+        for (int i = 0; i < nomes.length; i++) {
+            byte[] nome = nomes[i].getBytes(StandardCharsets.US_ASCII);
+            java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+            crc.update(conteudos[i]);
+            java.nio.ByteBuffer h = java.nio.ByteBuffer.allocate(32 + nome.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            h.putShort((short) 0).put((byte) 0x74).putShort((short) 0x8000).putShort((short) (32 + nome.length))
+                    .putInt(conteudos[i].length).putInt(conteudos[i].length).put((byte) 3).putInt((int) crc.getValue())
+                    .putInt(0x5B820000).put((byte) 20).put((byte) 0x30).putShort((short) nome.length).putInt(0x81A4)
+                    .put(nome);
+            b.writeBytes(comCrc(h.array()));
+            b.writeBytes(conteudos[i]);
+        }
+        java.nio.ByteBuffer fim = java.nio.ByteBuffer.allocate(7).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        fim.putShort((short) 0).put((byte) 0x7B).putShort((short) 0x4000).putShort((short) 7);
+        b.writeBytes(comCrc(fim.array()));
+        return b.toByteArray();
+    }
+
+    private static byte[] comCrc(byte[] cabecalho) {
+        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
+        crc.update(cabecalho, 2, cabecalho.length - 2);
+        cabecalho[0] = (byte) crc.getValue();
+        cabecalho[1] = (byte) (crc.getValue() >> 8);
+        return cabecalho;
+    }
+
+    @Test
+    void rarComSubpastasSoltoOuDentroDoZip() throws IOException {
+        org.junit.jupiter.api.Assumptions.assumeTrue(ExtratorRar.disponivel(), "sem 7-Zip/bsdtar nesta máquina");
+        byte[] r = rar(new String[] { "Saidas/Marco/n1.xml", "Saidas/n2.xml", "leia-me.txt" }, nfe(1, "100"),
+                nfe(2, "100"), "nada".getBytes(StandardCharsets.US_ASCII));
+        assertTrue(ExtratorRar.pareceRar(r));
+        Importacao imp = servico.importar(List.of(arquivo("notas.rar", r)));
+        assertEquals(2, imp.documentos.size(), imp.arquivos + " " + imp.avisos);
+        assertEquals("RAR com 3 arquivo(s)", imp.arquivos.get("notas.rar"), imp.arquivos.toString());
+        assertTrue(imp.arquivos.containsKey("notas.rar/Saidas/Marco/n1.xml"), imp.arquivos.toString());
+        assertTrue(imp.avisos.isEmpty(), imp.avisos.toString());
+        // RAR dentro de um ZIP
+        Importacao noZip = servico.importar(List.of(arquivo("lote.zip", zip(new String[] { "pasta/notas.rar" }, r))));
+        assertEquals(2, noZip.documentos.size(), noZip.arquivos + " " + noZip.avisos);
+        // RAR danificado: avisa em vez de falhar o lote inteiro
+        byte[] ruim = Arrays.copyOf(r, 40);
+        Importacao danificado = servico.importar(List.of(arquivo("ruim.rar", ruim), arquivo("n3.xml", nfe(3, "100"))));
+        assertEquals(1, danificado.documentos.size());
+        assertTrue(danificado.avisos.stream().anyMatch(a -> a.startsWith("ruim.rar: ")), danificado.avisos.toString());
+    }
+
+    @Test
     void spedSemRegistro9999Avisa() {
         ResultadoSped s = SpedParser.ler(sped("100,50", false).getBytes(StandardCharsets.ISO_8859_1));
         assertEquals(1, s.movimentos().size());

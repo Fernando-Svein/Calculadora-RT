@@ -130,9 +130,12 @@ public class ImportacaoService {
         }
         consolidar(imp);
         if (imp.speds.isEmpty() && imp.documentos.isEmpty()) {
+            // os avisos (ZIP/RAR que não abriu) explicam a causa: vêm antes da lista de arquivos
+            List<String> detalhes = new ArrayList<>(imp.avisos.stream().limit(3).toList());
+            imp.arquivos.entrySet().stream().limit(5 - Math.min(detalhes.size(), 3))
+                    .forEach(e -> detalhes.add(e.getKey() + ": " + e.getValue()));
             throw new ErroNegocio("Nenhum SPED ou XML fiscal válido foi encontrado nos arquivos enviados. "
-                    + String.join(" | ", imp.arquivos.entrySet().stream().limit(5)
-                            .map(e -> e.getKey() + ": " + e.getValue()).toList()));
+                    + String.join(" | ", detalhes));
         }
         return imp;
     }

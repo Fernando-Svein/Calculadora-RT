@@ -355,16 +355,36 @@ gravar_agendamento() {
 }
 
 # ---------------------------------------------------------------- leitura de RAR
-# O Java não lê RAR: o hub usa o 7-Zip (pacote 7zip, Ubuntu 22.10+/Debian 12+) ou, sem ele, o bsdtar
-# (libarchive-tools, presente em todas as versões). Os dois leem RAR4 e RAR5. Falha aqui não impede o resto:
-# sem nenhum dos dois, o hub só avisa que não abriu o RAR.
+# O Java não lê RAR: o hub usa o 7-Zip oficial (7zz, de 7-zip.org) em /usr/local/bin. O pacote "7zip" do
+# Ubuntu/Debian vem SEM o módulo de RAR (licença): lista os nomes, mas descompacta arquivos vazios, e o hub
+# acusava "Formato não reconhecido" em cada XML (03/12/2026, RARs do WinRAR 7). Versão e SHA-256 fixos: só instala
+# o arquivo conferido. Falha aqui não impede o resto: sem o 7zz, o hub avisa que não abriu o RAR.
+SETE_ZIP_VERSAO=2501
+declare -A SETE_ZIP_SHA256=(
+  [x64]=4ca3b7c6f2f67866b92622818b58233dc70367be2f36b498eb0bdeaaa44b53f4
+  [arm64]=39c5140f02ce4436599303c59a149f654cb1bbc47cdc105a942120d747ae040d
+)
 instalar_leitor_rar() {
-  if command -v 7z >/dev/null || command -v 7zz >/dev/null || command -v bsdtar >/dev/null; then return 0; fi
-  etapa "Instalando o leitor de RAR (7-Zip)"
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq 7zip >/dev/null 2>&1 \
-    || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq libarchive-tools >/dev/null 2>&1 \
-    || { aviso "Não foi possível instalar o 7-Zip nem o bsdtar: arquivos RAR não serão lidos (ZIP continua normal)"; return 0; }
-  ok "Leitor de RAR instalado"
+  local destino=/usr/local/bin/7zz
+  if [[ -x "$destino" ]] && "$destino" i 2>/dev/null | grep -q "7-Zip (z) 25"; then return 0; fi
+  local arq
+  case "$(uname -m)" in x86_64) arq=x64 ;; aarch64) arq=arm64 ;; *) aviso "Processador $(uname -m): sem 7-Zip, arquivos RAR não serão lidos"; return 0 ;; esac
+  etapa "Instalando o leitor de RAR (7-Zip ${SETE_ZIP_VERSAO} oficial)"
+  local tmp; tmp=$(mktemp -d)
+  local nome="7z${SETE_ZIP_VERSAO}-linux-${arq}.tar.xz"
+  if ! curl -fsSL "https://www.7-zip.org/a/$nome" -o "$tmp/$nome" \
+     && ! curl -fsSL "https://github.com/ip7z/7zip/releases/download/${SETE_ZIP_VERSAO:0:2}.${SETE_ZIP_VERSAO:2}/$nome" -o "$tmp/$nome"; then
+    rm -rf "$tmp"; aviso "Download do 7-Zip falhou: arquivos RAR não serão lidos (ZIP continua normal)"; return 0
+  fi
+  if ! echo "${SETE_ZIP_SHA256[$arq]}  $tmp/$nome" | sha256sum -c --status; then
+    rm -rf "$tmp"; aviso "7-Zip baixado não confere com o SHA-256 esperado: não instalado"; return 0
+  fi
+  if tar -xJf "$tmp/$nome" -C "$tmp" 7zz && install -m 755 "$tmp/7zz" "$destino"; then
+    ok "Leitor de RAR instalado ($destino)"
+  else
+    aviso "Não foi possível extrair o 7-Zip: arquivos RAR não serão lidos (ZIP continua normal)"
+  fi
+  rm -rf "$tmp"
 }
 
 # ---------------------------------------------------------------- Java 25 (Eclipse Temurin, portátil)

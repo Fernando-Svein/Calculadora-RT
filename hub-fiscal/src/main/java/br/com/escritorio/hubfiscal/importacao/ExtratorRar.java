@@ -111,15 +111,22 @@ public final class ExtratorRar {
             int codigo = interrompido != null ? -1 : p.exitValue();
             // 7-Zip: 1 = aviso (ex.: um arquivo não pôde ser gravado); 2 ou mais = erro
             boolean falhou = interrompido != null || (f.seteZip() ? codigo >= 2 : codigo != 0);
+            String mensagem = falhou ? resumo(saida) : "";
             if (falhou) {
-                log.warn("RAR com erro ({}): código {}: {}", f.exe(), codigo, resumo(saida));
+                log.warn("RAR com erro ({}): código {}: {}", f.exe(), codigo, mensagem);
             }
             List<Path> arquivos = new ArrayList<>();
+            int[] vazios = new int[1];
             Files.walkFileTree(pasta, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult visitFile(Path a, BasicFileAttributes at) {
                     if (at.isRegularFile()) { // não segue atalhos: um link no RAR não aponta para fora da pasta
-                        arquivos.add(a);
+                        // com erro, o programa deixa vazios os arquivos que não conseguiu descompactar
+                        if (falhou && at.size() == 0) {
+                            vazios[0]++;
+                        } else {
+                            arquivos.add(a);
+                        }
                     }
                     return FileVisitResult.CONTINUE;
                 }
@@ -134,6 +141,10 @@ public final class ExtratorRar {
             String aviso = null;
             if (interrompido != null) {
                 aviso = interrompido + "; foram lidos " + arquivos.size() + " arquivo(s).";
+            } else if (falhou && mensagem.toLowerCase(java.util.Locale.ROOT).contains("unsupported")) {
+                aviso = "o leitor de RAR deste servidor (" + f.exe().getFileName() + ") não descompacta este formato"
+                        + (vazios[0] > 0 ? " (" + vazios[0] + " arquivo(s) não lido(s))" : "") + ". Peça ao "
+                        + "administrador para rodar o atualizar-hub, que instala o 7-Zip oficial, ou envie em ZIP.";
             } else if (falhou) {
                 aviso = arquivos.isEmpty()
                         ? "não foi possível abrir o RAR (protegido por senha, danificado ou incompleto)."
@@ -218,8 +229,12 @@ public final class ExtratorRar {
                 }
             }
         }
-        seteZip.addAll(noPath(windows ? "7z.exe" : "7z"));
+        if (!windows) {
+            seteZip.add(Path.of("/usr/local/bin/7zz")); // 7-Zip oficial, instalado pelo hub.sh (já com RAR)
+        }
+        // 7zz (oficial) antes de 7z: o "7z" dos pacotes Debian/Ubuntu vem sem o módulo de RAR
         seteZip.addAll(noPath(windows ? "7zz.exe" : "7zz"));
+        seteZip.addAll(noPath(windows ? "7z.exe" : "7z"));
         for (Path p : seteZip) {
             if (Files.isExecutable(p)) {
                 return new Ferramenta(p, true);

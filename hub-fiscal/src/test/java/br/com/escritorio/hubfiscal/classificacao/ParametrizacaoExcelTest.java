@@ -73,17 +73,27 @@ class ParametrizacaoExcelTest {
         try (XSSFWorkbook wb = new XSSFWorkbook(new ByteArrayInputStream(ParametrizacaoExcel.gerar(resultado())))) {
             assertEquals("Resumo", wb.getSheetName(0));
             Sheet sh = wb.getSheet("Parametrização ERP");
-            assertEquals("Situação", sh.getRow(0).getCell(0).getStringCellValue());
-            assertEquals("cClassTrib a parametrizar", sh.getRow(0).getCell(3).getStringCellValue());
+            List<String> ordem = List.of("Empresa", "CNPJ", "Descrição do item", "NCM/NBS", "Código do item", "CFOP",
+                    "Operação", "Itens nas notas", "Valor nas notas", "CST nas notas", "CST a parametrizar",
+                    "cClassTrib nas notas", "cClassTrib a parametrizar", "Descrição do cClassTrib", "O que fazer",
+                    "Situação");
+            Row cab = sh.getRow(0);
+            assertEquals(ordem.size(), cab.getLastCellNum(), "colunas na ordem pedida pelo escritório");
+            for (int i = 0; i < ordem.size(); i++) {
+                assertEquals(ordem.get(i), cab.getCell(i).getStringCellValue());
+            }
+            int situacao = ordem.indexOf("Situação");
+            int aParam = ordem.indexOf("cClassTrib a parametrizar");
+            int oQueFazer = ordem.indexOf("O que fazer");
             assertEquals(6, sh.getLastRowNum(), "cabeçalho + 6 linhas (A tem duas operações)");
             for (int i = 1; i <= sh.getLastRowNum(); i++) {
                 Row r = sh.getRow(i);
-                boolean pronto = "Pronto".equals(r.getCell(0).getStringCellValue());
-                String aParametrizar = r.getCell(3) == null ? "" : r.getCell(3).toString();
+                boolean pronto = "Pronto".equals(r.getCell(situacao).getStringCellValue());
+                String aParametrizar = r.getCell(aParam) == null ? "" : r.getCell(aParam).toString();
                 assertEquals(pronto, !aParametrizar.isEmpty(), "linha " + i + ": só Pronto traz o cClassTrib a parametrizar");
             }
-            assertEquals("Corrigir", sh.getRow(1).getCell(0).getStringCellValue(), "o que exige ação vem primeiro");
-            assertTrue(sh.getRow(1).getCell(1).getStringCellValue().contains("REG-011"));
+            assertEquals("Corrigir", sh.getRow(1).getCell(situacao).getStringCellValue(), "o que exige ação vem primeiro");
+            assertTrue(sh.getRow(1).getCell(oQueFazer).getStringCellValue().contains("REG-011"));
         }
     }
 }

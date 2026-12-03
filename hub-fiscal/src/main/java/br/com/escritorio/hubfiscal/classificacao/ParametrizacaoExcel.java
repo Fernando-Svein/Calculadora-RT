@@ -142,25 +142,26 @@ public final class ParametrizacaoExcel {
                             + "calculada pela Receita. O direito ao benefício (enquadramento no item do anexo e demais "
                             + "requisitos) é responsabilidade do responsável técnico.");
 
-            List<Coluna> cols = List.of(Coluna.texto("Situação", 18), Coluna.textoLongo("O que fazer", 60),
-                    Coluna.texto("CST a parametrizar", 10), Coluna.texto("cClassTrib a parametrizar", 12),
-                    Coluna.texto("Empresa", 26), Coluna.texto("CNPJ", 19), Coluna.texto("Código do item", 16),
-                    Coluna.textoLongo("Descrição do item", 38), Coluna.texto("NCM/NBS", 11), Coluna.texto("CFOP", 7),
-                    Coluna.texto("Operação", 20), Coluna.texto("CST nas notas", 9), Coluna.texto("cClassTrib nas notas", 11),
-                    Coluna.textoLongo("Descrição do cClassTrib", 40), Coluna.resultado("Calculadora oficial", 30),
-                    Coluna.numero("Itens nas notas"), Coluna.moeda("Valor nas notas"));
+            // ordem pedida pelo escritório (03/12): identificação do item, movimento, classificação e, por fim, a situação
+            List<Coluna> cols = List.of(Coluna.texto("Empresa", 26), Coluna.texto("CNPJ", 19),
+                    Coluna.textoLongo("Descrição do item", 38), Coluna.texto("NCM/NBS", 11),
+                    Coluna.texto("Código do item", 16), Coluna.texto("CFOP", 7), Coluna.texto("Operação", 20),
+                    Coluna.numero("Itens nas notas"), Coluna.moeda("Valor nas notas"), Coluna.texto("CST nas notas", 9),
+                    Coluna.texto("CST a parametrizar", 10), Coluna.texto("cClassTrib nas notas", 11),
+                    Coluna.texto("cClassTrib a parametrizar", 12), Coluna.textoLongo("Descrição do cClassTrib", 40),
+                    Coluna.textoLongo("O que fazer", 60), Coluna.texto("Situação", 18));
             List<Object[]> linhas = new ArrayList<>();
             for (Linha x : ls) {
                 LinhaClassificacao l = x.item();
                 LinhaClassificacao.Operacao o = x.op();
                 boolean pronto = x.situacao() == Situacao.PRONTO;
-                linhas.add(new Object[] { x.situacao().rotulo, x.motivo(), pronto ? o.cst() : null,
-                        pronto ? o.cClassTrib() : null, l.donoNome, EmpresaService.formatarCnpj(l.donoCnpj), l.codigo,
-                        l.descricao, l.nomenclatura, o.cfop(), operacao(o.cfop()), o.cst(), o.cClassTrib(),
-                        o.cClassTrib() == null ? null : r.descricoesClassTrib.get(o.cClassTrib()), x.oficial(),
-                        o.itens(), o.valor() });
+                linhas.add(new Object[] { l.donoNome, EmpresaService.formatarCnpj(l.donoCnpj), l.descricao,
+                        l.nomenclatura, l.codigo, o.cfop(), operacao(o.cfop()), o.itens(), o.valor(), o.cst(),
+                        pronto ? o.cst() : null, o.cClassTrib(), pronto ? o.cClassTrib() : null,
+                        o.cClassTrib() == null ? null : r.descricoesClassTrib.get(o.cClassTrib()), x.motivo(),
+                        x.situacao().rotulo });
             }
-            p.abaTabela("Parametrização ERP", cols, linhas, 0);
+            p.abaTabela("Parametrização ERP", cols, linhas, cols.size() - 1, 3);
             return p.bytes();
         }
     }

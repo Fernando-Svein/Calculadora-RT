@@ -23,6 +23,8 @@ public class DocumentoFiscal {
     public String emitenteFantasia;
     /** Código IBGE do município do emitente (enderEmit/cMun na NF-e; enderNac/cMun na NFS-e). */
     public Integer emitenteMunicipio;
+    /** Nome do município do emitente (enderEmit/xMun na NF-e), para exibir. */
+    public String emitenteMunicipioNome;
     /** NFS-e: situação do prestador no Simples (opSimpNac: 1 não optante, 2 MEI, 3 ME/EPP). */
     public String emitenteOpSimpNac;
     public String destinatarioCnpj;

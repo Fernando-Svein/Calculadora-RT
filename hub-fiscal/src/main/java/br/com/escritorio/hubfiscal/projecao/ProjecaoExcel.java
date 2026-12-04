@@ -30,6 +30,9 @@ public final class ProjecaoExcel {
             for (Cenario c : r.cenarios) {
                 n++;
                 mensal(p, c, "Cenário " + n + " – mensal");
+                if (!c.estabelecimentos.isEmpty()) {
+                    porEstabelecimento(p, c, "Cenário " + n + " – por estab.");
+                }
             }
             categorias(p, r);
             despesas(p, r);
@@ -63,6 +66,20 @@ public final class ProjecaoExcel {
                             + ProjecaoService.moeda(t.getCreditosIbs()) + " / " + ProjecaoService.moeda(t.ibsRecolher))
                     .par("Calculadora oficial", c.itensCalculados + " item(ns) calculados em " + c.chamadas + " chamada(s)"
                             + (c.rejeitados.isEmpty() ? "" : "; " + c.rejeitados.size() + " recusado(s) (aba \"Recusados\")"));
+            if (!c.estabelecimentos.isEmpty()) {
+                // matriz, filiais e o consolidado no fim
+                List<Object[]> le = new ArrayList<>();
+                for (ResultadoProjecao.PorEstabelecimento e : c.estabelecimentos) {
+                    le.add(resumoEstab(e.getRotulo(), e.total));
+                }
+                le.add(resumoEstab("CONSOLIDADO (empresa)", t));
+                res.vazio().subtitulo("Por estabelecimento – " + c.rotulo)
+                        .tabela(List.of("Estabelecimento", "Carga atual", "Base das vendas", "CBS bruta", "Créditos de CBS",
+                                "CBS a recolher", "IBS a recolher", "ICMS", "Carga no cenário", "Diferença"),
+                                List.of(Tipo.TEXTO_LONGO, Tipo.MOEDA, Tipo.MOEDA, Tipo.MOEDA, Tipo.MOEDA, Tipo.MOEDA, Tipo.MOEDA,
+                                        Tipo.MOEDA, Tipo.MOEDA, Tipo.MOEDA),
+                                le, false);
+            }
             c.avisos.forEach(a -> res.par("", a));
         }
         res.vazio().subtitulo("Conciliação das vendas");
@@ -110,6 +127,43 @@ public final class ProjecaoExcel {
         }
         linhas.add(linha("TOTAL GERAL", "", c.total));
         p.abaTabela(aba, cols, linhas, -1, 1);
+    }
+
+    private static Object[] resumoEstab(String rotulo, Mes t) {
+        return new Object[] { rotulo, t.cargaAtual, t.baseVendas, t.getCbsBruta(), t.getCreditosCbs(), t.cbsRecolher, t.ibsRecolher,
+                t.icms, t.cargaCenario, t.diferenca };
+    }
+
+    /** Mês a mês de cada estabelecimento (matriz primeiro) e, no fim, o consolidado da empresa. */
+    private static void porEstabelecimento(Planilha p, Cenario c, String aba) {
+        List<Coluna> cols = new ArrayList<>();
+        cols.add(Coluna.texto("Estabelecimento", 44));
+        cols.addAll(List.of(Coluna.texto("Mês projetado", 12), Coluna.texto("Mês do histórico", 12),
+                Coluna.moeda("PIS"), Coluna.moeda("Cofins"), Coluna.moeda("ICMS"), Coluna.moeda("Carga atual"),
+                Coluna.moeda("Base das vendas"), Coluna.moeda("CBS bruta"), Coluna.moeda("Crédito CBS compras"),
+                Coluna.moeda("Crédito CBS despesas"), Coluna.moeda("Crédito CBS estoque"), Coluna.moeda("CBS a recolher"),
+                Coluna.moeda("IBS bruto"), Coluna.moeda("Créditos IBS"), Coluna.moeda("IBS a recolher"),
+                Coluna.moeda("Carga no cenário"), Coluna.moeda("Diferença")));
+        List<Object[]> linhas = new ArrayList<>();
+        for (ResultadoProjecao.PorEstabelecimento e : c.estabelecimentos) {
+            String rot = e.getRotulo();
+            for (Mes m : e.meses) {
+                linhas.add(comEstab(rot, linha(m.mes, m.mesOrigem, m)));
+            }
+            linhas.add(comEstab(rot, linha("TOTAL", "", e.total)));
+        }
+        for (Mes m : c.meses) {
+            linhas.add(comEstab("CONSOLIDADO (empresa)", linha(m.mes, m.mesOrigem, m)));
+        }
+        linhas.add(comEstab("CONSOLIDADO (empresa)", linha("TOTAL GERAL", "", c.total)));
+        p.abaTabela(aba, cols, linhas, -1, 1);
+    }
+
+    private static Object[] comEstab(String rotulo, Object[] linha) {
+        Object[] r = new Object[linha.length + 1];
+        r[0] = rotulo;
+        System.arraycopy(linha, 0, r, 1, linha.length);
+        return r;
     }
 
     private static Object[] linha(String mes, String origem, Mes m) {

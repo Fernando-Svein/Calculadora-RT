@@ -121,6 +121,91 @@ class ImportacaoProjecaoTest {
         assertEquals(antes, temporarios(tmp), "os temporários do ZIP são apagados ao fim da leitura");
     }
 
+    /** NF-e de venda emitida pelo estabelecimento (com o endereço dele), de 1.000,00. */
+    private static MultipartFile nfeEmitida(String nome, int numero, String cnpj, String uf, String cUf, String cMun) {
+        String chave = cUf + "2601" + cnpj + "55001" + String.format("%09d", numero) + "1" + String.format("%08d", numero);
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><nfeProc xmlns=\"http://www.portalfiscal.inf.br/nfe\" versao=\"4.00\">"
+                + "<NFe><infNFe Id=\"NFe" + chave + "\" versao=\"4.00\"><ide><cUF>" + cUf + "</cUF><mod>55</mod><nNF>" + numero
+                + "</nNF><dhEmi>2026-01-10T10:00:00-03:00</dhEmi><tpNF>1</tpNF><cMunFG>" + cMun + "</cMunFG></ide>"
+                + "<emit><CNPJ>" + cnpj + "</CNPJ><xNome>EMPRESA EXEMPLO LTDA</xNome><enderEmit><cMun>" + cMun + "</cMun><UF>" + uf
+                + "</UF></enderEmit><CRT>3</CRT></emit><dest><CNPJ>99888777000166</CNPJ><xNome>Cliente</xNome></dest>"
+                + "<det nItem=\"1\"><prod><cProd>P1</cProd><xProd>Produto</xProd><NCM>30049099</NCM><CFOP>5102</CFOP>"
+                + "<uCom>UN</uCom><qCom>1</qCom><vProd>1000.00</vProd></prod><imposto><ICMS><ICMS00><vICMS>0</vICMS></ICMS00></ICMS>"
+                + "</imposto></det></infNFe></NFe><protNFe><infProt><chNFe>" + chave + "</chNFe><cStat>100</cStat></infProt>"
+                + "</protNFe></nfeProc>";
+        return new MockMultipartFile("arquivos", nome, "application/xml", xml.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void matrizEFilialEmUfsDiferentesMostraAMatrizEmQualquerOrdem() {
+        // a filial (PA) vem primeiro no envio: antes a projeção mostrava a filial e calculava com o município dela
+        DadosProjecao d = importar(nfeEmitida("filial.xml", 1, CNPJ_FILIAL, "PA", "15", "1501402"),
+                nfeEmitida("matriz-1.xml", 2, CNPJ_MATRIZ, "AP", "16", "1600303"),
+                nfeEmitida("matriz-2.xml", 3, CNPJ_MATRIZ, "AP", "16", "1600303"));
+        assertEquals(CNPJ_MATRIZ, d.empresaCnpj);
+        assertEquals("AP", d.uf);
+        assertEquals(1600303, d.municipio);
+        igual("3000.00", janeiro(d).get("vendas")); // as três notas somam
+        assertEquals(2, d.estabelecimentos.size());
+        assertEquals(1, d.estabelecimentos.get(CNPJ_FILIAL).notasEmitidas);
+        assertEquals("PA", d.estabelecimentos.get(CNPJ_FILIAL).uf);
+        assertTrue(d.avisos.stream().anyMatch(a -> a.contains("UFs diferentes")), d.avisos.toString());
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> estab = (List<Map<String, Object>>) ProjecaoController.resumo(d).get("estabelecimentos");
+        assertEquals(Boolean.TRUE, estab.get(0).get("matriz"), "a matriz vem primeiro na tela");
+
+        // só filiais: a que tem mais notas
+        DadosProjecao f = importar(nfeEmitida("f2.xml", 4, "11222333000343", "PA", "15", "1501402"),
+                nfeEmitida("f1a.xml", 5, CNPJ_FILIAL, "AP", "16", "1600303"), nfeEmitida("f1b.xml", 6, CNPJ_FILIAL, "AP", "16", "1600303"));
+        assertEquals(CNPJ_FILIAL, f.empresaCnpj);
+        assertEquals(1600303, f.municipio);
+    }
+
+    /** NF-e emitida pela matriz com PIS e Cofins destacados: tpNF 1 venda, tpNF 0 entrada (devolução de venda). */
+    private static MultipartFile nfeComPis(String nome, int numero, int tpNF, String cfop, String valor, String pPis, String pCofins) {
+        BigDecimal v = new BigDecimal(valor);
+        BigDecimal vPis = v.multiply(new BigDecimal(pPis)).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_EVEN);
+        BigDecimal vCof = v.multiply(new BigDecimal(pCofins)).movePointLeft(2).setScale(2, java.math.RoundingMode.HALF_EVEN);
+        String chave = "16" + "2601" + CNPJ_MATRIZ + "55001" + String.format("%09d", numero) + "1" + String.format("%08d", numero);
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><nfeProc xmlns=\"http://www.portalfiscal.inf.br/nfe\" versao=\"4.00\">"
+                + "<NFe><infNFe Id=\"NFe" + chave + "\" versao=\"4.00\"><ide><cUF>16</cUF><mod>55</mod><nNF>" + numero
+                + "</nNF><dhEmi>2026-01-10T10:00:00-03:00</dhEmi><tpNF>" + tpNF + "</tpNF><cMunFG>1600303</cMunFG></ide>"
+                + "<emit><CNPJ>" + CNPJ_MATRIZ + "</CNPJ><xNome>EMPRESA EXEMPLO LTDA</xNome><enderEmit><cMun>1600303</cMun><UF>AP"
+                + "</UF></enderEmit><CRT>3</CRT></emit><dest><CNPJ>99888777000166</CNPJ><xNome>Cliente</xNome></dest>"
+                + "<det nItem=\"1\"><prod><cProd>P1</cProd><xProd>Produto</xProd><NCM>30049099</NCM><CFOP>" + cfop + "</CFOP>"
+                + "<uCom>UN</uCom><qCom>1</qCom><vProd>" + valor + "</vProd></prod><imposto><ICMS><ICMS00><vICMS>0</vICMS></ICMS00></ICMS>"
+                + "<PIS><PISAliq><CST>01</CST><vBC>" + valor + "</vBC><pPIS>" + pPis + "</pPIS><vPIS>" + vPis + "</vPIS></PISAliq></PIS>"
+                + "<COFINS><COFINSAliq><CST>01</CST><vBC>" + valor + "</vBC><pCOFINS>" + pCofins + "</pCOFINS><vCOFINS>" + vCof
+                + "</vCOFINS></COFINSAliq></COFINS>"
+                + "</imposto></det></infNFe></NFe><protNFe><infProt><chNFe>" + chave + "</chNFe><cStat>100</cStat></infProt>"
+                + "</protNFe></nfeProc>";
+        return new MockMultipartFile("arquivos", nome, "application/xml", xml.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void semEfdContribuicoesNoCumulativoPisECofinsVemDasNotas() {
+        // venda de 1.000 (PIS 6,50; Cofins 30,00) e devolução de 200: estorno de 0,65% e 3% sobre 200
+        DadosProjecao d = importar(nfeComPis("venda.xml", 1, 1, "5102", "1000.00", "0.6500", "3.0000"),
+                nfeComPis("devolucao.xml", 2, 0, "1202", "200.00", "0.6500", "3.0000"));
+        assertEquals("2", d.incidenciaPelasNotas());
+        Map<String, Object> m = janeiro(d);
+        igual("5.20", m.get("pis"));
+        igual("24.00", m.get("cofins"));
+        assertEquals("notas", m.get("pisCofinsOrigem"));
+        assertTrue(d.avisos.stream().anyMatch(a -> a.contains("regime cumulativo")), d.avisos.toString());
+    }
+
+    @Test
+    void semEfdContribuicoesNoNaoCumulativoODestacadoEhSoReferencia() {
+        DadosProjecao d = importar(nfeComPis("venda.xml", 1, 1, "5102", "1000.00", "1.6500", "7.6000"));
+        assertEquals("1", d.incidenciaPelasNotas());
+        Map<String, Object> m = janeiro(d);
+        assertNull(m.get("pis"), "no não cumulativo o destacado não desconta os créditos: o campo fica vazio");
+        igual("16.50", m.get("pisNotas"));
+        igual("76.00", m.get("cofinsNotas"));
+        assertTrue(d.avisos.stream().anyMatch(a -> a.contains("não cumulativo")), d.avisos.toString());
+    }
+
     private static long temporarios(Path dir) throws IOException {
         try (Stream<Path> s = Files.list(dir)) {
             return s.filter(p -> p.getFileName().toString().startsWith("hub-projecao-")).count();

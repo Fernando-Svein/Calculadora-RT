@@ -74,7 +74,37 @@ public class ResultadoProjecao {
             BigDecimal cbs, BigDecimal ibs) {
     }
 
+    /**
+     * Resultado de um estabelecimento (matriz ou filial), com o movimento dele: vendas, compras e devoluções calculadas
+     * com o município dele, e a carga atual das apurações dele (ICMS da EFD ICMS/IPI do estabelecimento; PIS e Cofins
+     * da EFD Contribuições, que é centralizada na matriz). Despesas do balancete e crédito do estoque são da empresa:
+     * entram só no consolidado ({@link Cenario#total}).
+     */
+    public static class PorEstabelecimento {
+        public String cnpj;
+        public String nome;
+        public boolean matriz;
+        public String uf;
+        public Integer municipio;
+        /** Nome do município usado no cálculo, quando conhecido (das notas). */
+        public String nomeMunicipio;
+        public final List<Mes> meses = new ArrayList<>();
+        public Mes total = new Mes();
+
+        /** "Matriz 06.160.236/0001-71 (Macapá/AP)", para a tela, o PDF e a planilha. */
+        public String getRotulo() {
+            String doc = cnpj == null || cnpj.length() != 14 ? String.valueOf(cnpj)
+                    : cnpj.substring(0, 2) + "." + cnpj.substring(2, 5) + "." + cnpj.substring(5, 8) + "/" + cnpj.substring(8, 12)
+                            + "-" + cnpj.substring(12);
+            String local = nomeMunicipio != null ? nomeMunicipio + (uf == null ? "" : "/" + uf)
+                    : uf == null ? null : uf + (municipio == null ? "" : ", município " + municipio);
+            return (matriz ? "Matriz " : "Filial ") + doc + (local == null ? "" : " (" + local + ")");
+        }
+    }
+
     public static class Cenario {
+        /** Com matriz e filiais nos arquivos: o resultado de cada uma (matriz primeiro). Vazio com um estabelecimento só. */
+        public final List<PorEstabelecimento> estabelecimentos = new ArrayList<>();
         public String id;
         public String rotulo;
         public int ano;

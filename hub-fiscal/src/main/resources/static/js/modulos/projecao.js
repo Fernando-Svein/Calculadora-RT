@@ -44,6 +44,22 @@
     return textos.length ? linha(textos.join(' · ')) : '';
   }
 
+  /**
+   * Linha embaixo do mês quando o PIS e a Cofins não vêm da EFD Contribuições: no regime cumulativo, o valor do campo
+   * é o destacado nas notas; no não cumulativo, o destacado aparece só como referência (falta descontar os créditos).
+   */
+  function detalhePisCofins(m) {
+    const linha = (t) => `<tr class="linha-nota"><td colspan="8"><div class="proj-nota">PIS e Cofins de ${esc(nomeMes(m.mes))}: ${esc(t)}</div></td></tr>`;
+    if (m.pisCofinsOrigem === 'notas') {
+      return linha(`destacados nas notas emitidas (regime cumulativo), menos o estorno das devoluções – confira com a guia (DARF).`);
+    }
+    if (m.pisNotas !== null && m.pisNotas !== undefined) {
+      return linha(`sem a EFD Contribuições do mês. Destacado nas vendas, só como referência (sem os créditos): `
+        + `PIS ${fmt.valor(m.pisNotas)}, Cofins ${fmt.valor(m.cofinsNotas)} – digite o valor da guia.`);
+    }
+    return '';
+  }
+
   /** Acompanha o andamento no servidor enquanto a requisição não responde; devolve a função que para. */
   function acompanhar(tarefa, st, barra) {
     let ativo = true;
@@ -136,21 +152,58 @@
 
   // ------------------------------------------------------------------ revisão
 
+  /**
+   * Matriz e filiais lidas (mesma raiz de CNPJ): todas entram na projeção. Com mais de um estabelecimento, a tabela
+   * mostra o que veio de cada um, e o botão leva o município dele para o cálculo (o padrão é o da matriz).
+   */
+  function tabelaEstabelecimentos(lista) {
+    if (lista.length < 2) return '';
+    const linhas = lista.map((e) => `<tr>
+        <td>${e.matriz ? 'Matriz' : 'Filial'}</td><td><code>${esc(fmt.cnpj(e.cnpj))}</code></td><td>${esc(e.nome || '–')}</td>
+        <td>${esc(e.uf || '–')}</td>
+        <td>${e.nomeMunicipio ? esc(e.nomeMunicipio) : e.municipio
+          ? `<span data-mun-nome="${esc(String(e.municipio))}" data-mun-uf="${esc(e.uf || '')}">${esc(String(e.municipio))}</span>` : '–'}</td>
+        <td class="num">${fmt.num(e.notasEmitidas)}</td><td class="num">${fmt.num(e.notasRecebidas)}</td>
+        <td class="num">${fmt.num(e.escrituracoes)}</td>
+        <td>${e.municipio && e.uf ? `<button class="btn btn-sec btn-peq" type="button" data-estab-usar="${esc(e.cnpj)}"
+          data-uf="${esc(e.uf)}" data-mun="${esc(String(e.municipio))}">Usar este município</button>` : ''}</td></tr>`).join('');
+    return `<h4 class="u-m-14-0-6">Estabelecimentos nos arquivos (somados na projeção)</h4>
+      <div class="tabela-wrap"><table class="tab"><thead><tr><th>Tipo</th><th>CNPJ</th><th>Nome</th><th>UF</th><th>Município</th>
+        <th class="num">Notas emitidas</th><th class="num">Notas recebidas</th><th class="num">SPED/ECD/ECF</th><th></th></tr></thead>
+        <tbody>${linhas}</tbody></table></div>`;
+  }
+
+  /** Troca o código IBGE pelo nome do município (lista da calculadora oficial, já em cache no navegador). */
+  async function preencherNomesMunicipios(alvo) {
+    const porUf = {};
+    for (const s of alvo.querySelectorAll('[data-mun-nome]')) {
+      const uf = s.dataset.munUf;
+      if (!uf) continue;
+      if (!porUf[uf]) porUf[uf] = Hub.getCache(Hub.api.rg('/calculadora/dados-abertos/ufs/municipios?siglaUf=' + encodeURIComponent(uf)));
+      const r = await porUf[uf];
+      const m = r.ok ? (r.data || []).find((x) => String(x.codigo) === s.dataset.munNome) : null;
+      if (m) s.textContent = m.nome;
+    }
+  }
+
   async function mostrarRevisao(alvo, resultado, d, reaberta) {
     const contasDespesa = d.contas.filter((c) => c.tipo === 'DESPESA');
     const estoqueInicial = d.estoques.length ? d.estoques[0].valor : null;
-    const pctPadrao = d.incidencia === '2' ? '3,65' : '9,25';
+    const pctPadrao = (d.incidencia || d.incidenciaNotas) === '2' ? '3,65' : '9,25';
     alvo.innerHTML = `<div class="card"><div class="card-cab"><h3>2. Revisão antes de calcular</h3>
         ${reaberta ? `<span class="sutil">Leitura anterior desta aba (${esc(d.geradoEm || '')}). Envie os arquivos de novo para atualizar.</span>` : ''}</div>
       <p><strong>${esc(d.empresa.nome || 'Empresa')}</strong> · CNPJ ${esc(fmt.cnpj(d.empresa.cnpj))}
-        ${d.incidencia ? ` · ${esc(INCIDENCIA[d.incidencia] || d.incidencia)}` : ''}
+        ${d.incidencia ? ` · ${esc(INCIDENCIA[d.incidencia] || d.incidencia)}`
+          : d.incidenciaNotas ? ` · ${esc(INCIDENCIA[d.incidenciaNotas])}, pelas alíquotas das notas` : ''}
         <span class="sutil"> · ${fmt.num(d.documentosXml)} XML(s), ${fmt.num(d.lancamentosSped)} lançamento(s) do SPED, ${fmt.num(d.grupos)} grupo(s) para a calculadora</span></p>
       ${(d.avisos || []).length ? `<div class="aviso"><ul>${d.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
-      ${!d.temMovimento ? '<div class="erro-caixa">Nenhuma venda foi lida: envie a EFD ICMS/IPI ou os XMLs de saída para projetar o débito.</div>' : ''}
+      ${tabelaEstabelecimentos(d.estabelecimentos || [])}
+      ${!d.temMovimento ?'<div class="erro-caixa">Nenhuma venda foi lida: envie a EFD ICMS/IPI ou os XMLs de saída para projetar o débito.</div>' : ''}
       <h4 class="u-m-14-0-6">Município da empresa (local das operações)</h4><div data-loc></div>
 
       <h4 class="u-m-14-0-6">Movimento e tributos atuais por mês</h4>
-      <p class="sutil u-m-0-0-12">Valores das operações lidos das notas (com ICMS). PIS e Cofins vêm da EFD Contribuições (M200/M600); o ICMS a recolher
+      <p class="sutil u-m-0-0-12">Valores das operações lidos das notas (com ICMS). PIS e Cofins vêm da EFD Contribuições (M200/M600) ou, sem ela e no regime cumulativo,
+        do destacado nas notas emitidas; o ICMS a recolher
         vem da EFD ICMS/IPI: próprio com débitos especiais (E110), ST (E210) e DIFAL/FCP (E310). Confira e corrija se precisar – é a carga atual da comparação.</p>
       ${d.meses.some((m) => Number(m.icmsSaldoCredor || 0) > 0) ? `<div class="aviso">Há mês com ICMS próprio zerado por saldo credor (apuração embaixo do valor).
         Se a empresa paga ICMS por guia fora da apuração – antecipação na entrada, por exemplo – digite no campo o valor pago no mês.
@@ -163,7 +216,7 @@
           <td class="col-campo"><input class="inp-valor" data-ap="pis" value="${valorCampo(m.pis)}" aria-label="PIS de ${esc(nomeMes(m.mes))}"></td>
           <td class="col-campo"><input class="inp-valor" data-ap="cofins" value="${valorCampo(m.cofins)}" aria-label="Cofins de ${esc(nomeMes(m.mes))}"></td>
           <td class="col-campo"><input class="inp-valor" data-ap="icms" value="${valorCampo(m.icms)}" aria-label="ICMS de ${esc(nomeMes(m.mes))}"></td></tr>
-          ${detalheIcms(m)}`).join('')}
+          ${detalhePisCofins(m)}${detalheIcms(m)}`).join('')}
       </tbody></table></div>
 
       <h4 class="u-m-14-0-6">Despesas do balancete que geram crédito</h4>
@@ -212,6 +265,13 @@
     </div>`;
 
     const loc = comp.seletorMunicipio(alvo.querySelector('[data-loc]'), { uf: d.empresa.uf || 'SP', municipio: d.empresa.municipio });
+    alvo.querySelectorAll('[data-estab-usar]').forEach((b) => {
+      b.onclick = async () => {
+        await loc.definir(b.dataset.uf, b.dataset.mun);
+        Hub.toast('Município do cálculo trocado para o do estabelecimento ' + fmt.cnpj(b.dataset.estabUsar) + '.');
+      };
+    });
+    preencherNomesMunicipios(alvo);
     alvo.querySelectorAll('[data-est-sug]').forEach((b) => {
       b.onclick = () => { alvo.querySelector('[data-est-valor]').value = fmt.valor(d.estoques[Number(b.dataset.estSug)].valor); };
     });
@@ -334,6 +394,11 @@
     if (r.cenarios.length === 1) caixa.querySelector('.abas').hidden = true;
   }
 
+  /** "Matriz 06.160.236/0001-71 (Macapá/AP)", montado no servidor (o mesmo rótulo do PDF e da planilha). */
+  function rotuloEstab(e) {
+    return e.rotulo || `${e.matriz ? 'Matriz' : 'Filial'} ${fmt.cnpj(e.cnpj)}`;
+  }
+
   function cenario(d, c) {
     const t = c.total;
     d.innerHTML = `${(c.avisos || []).length ? `<div class="aviso"><ul>${c.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
@@ -345,30 +410,58 @@
         <div class="kpi"><small>${c.substituiPisCofins ? 'Carga no cenário' : 'Carga (PIS, Cofins e ICMS mantidos)'}</small><strong>${fmt.moeda(t.cargaCenario)}</strong>
           <small>atual ${fmt.moeda(t.cargaAtual)} (${variacao(t)})</small></div>
       </div>
-      <h4 class="u-m-10-0-6">Mês a mês</h4><div data-mensal></div>
+      ${(c.estabelecimentos || []).length ? `<h4 class="u-m-10-0-6">Resultado por estabelecimento e consolidado</h4>
+        <p class="sutil u-m-0-0-12">Cada estabelecimento com o próprio movimento (vendas, compras e devoluções), calculado com o
+          município dele, e a carga atual das apurações dele (ICMS da EFD ICMS/IPI de cada um; PIS e Cofins da EFD Contribuições,
+          centralizada na matriz). O consolidado é a apuração da empresa: inclui as despesas do balancete e o crédito do estoque.</p>
+        <div data-estab></div>` : ''}
+      <h4 class="u-m-10-0-6">Mês a mês${(c.estabelecimentos || []).length ? ' (consolidado)' : ''}</h4><div data-mensal></div>
+      ${(c.estabelecimentos || []).map((e, i) => `<details class="u-mt-8"><summary>Mês a mês – ${esc(rotuloEstab(e))}</summary>
+        <div data-mensal-estab="${i}"></div></details>`).join('')}
       <h4 class="u-m-14-0-6">Base e tributos por categoria</h4><div data-cat></div>
       ${c.despesas.length ? '<h4 class="u-m-14-0-6">Despesas do balancete usadas no crédito</h4><div data-desp></div>' : ''}
       ${c.rejeitados.length ? '<h4 class="u-m-14-0-6">Itens recusados pela calculadora oficial (fora dos totais)</h4><div data-rej></div>' : ''}
       <p class="sutil u-mt-8">${fmt.num(c.itensCalculados)} item(ns) calculados em ${fmt.num(c.chamadas)} chamada(s) à calculadora oficial.</p>`;
-    const linhas = c.meses.concat([Object.assign({}, t, { mes: 'Total', mesOrigem: '' })]);
-    comp.tabela(d.querySelector('[data-mensal]'), {
-      busca: false, porPagina: 20,
-      colunas: [
-        { titulo: 'Mês', campo: 'mes', render: (l) => (l.mes === 'Total' ? '<strong>Total</strong>' : esc(nomeMes(l.mes))), ordenar: false },
-        { titulo: 'Carga atual', campo: 'cargaAtual', tipo: 'moeda' },
-        { titulo: 'Base das vendas', campo: 'baseVendas', tipo: 'moeda' },
-        { titulo: 'CBS bruta', campo: 'cbsBruta', tipo: 'moeda' },
-        { titulo: 'Crédito compras', exportar: (l) => Number(l.creditoComprasCbs) - Number(l.devolucaoCompraCbs), tipo: 'moeda' },
-        { titulo: 'Crédito despesas', campo: 'creditoDespesasCbs', tipo: 'moeda' },
-        { titulo: 'Crédito estoque', campo: 'creditoEstoque', tipo: 'moeda' },
-        { titulo: 'CBS a recolher', campo: 'cbsRecolher', tipo: 'moeda' },
-        { titulo: 'IBS a recolher', campo: 'ibsRecolher', tipo: 'moeda' },
-        { titulo: 'ICMS', campo: 'icms', tipo: 'moeda' },
-        { titulo: 'Carga no cenário', campo: 'cargaCenario', tipo: 'moeda' },
-        { titulo: 'Diferença', campo: 'diferenca', tipo: 'moeda' },
-      ],
-      linhas,
+    const colunasMes = [
+      { titulo: 'Mês', campo: 'mes', render: (l) => (l.mes === 'Total' ? '<strong>Total</strong>' : esc(nomeMes(l.mes))), ordenar: false },
+      { titulo: 'Carga atual', campo: 'cargaAtual', tipo: 'moeda' },
+      { titulo: 'Base das vendas', campo: 'baseVendas', tipo: 'moeda' },
+      { titulo: 'CBS bruta', campo: 'cbsBruta', tipo: 'moeda' },
+      { titulo: 'Crédito compras', exportar: (l) => Number(l.creditoComprasCbs) - Number(l.devolucaoCompraCbs), tipo: 'moeda' },
+      { titulo: 'Crédito despesas', campo: 'creditoDespesasCbs', tipo: 'moeda' },
+      { titulo: 'Crédito estoque', campo: 'creditoEstoque', tipo: 'moeda' },
+      { titulo: 'CBS a recolher', campo: 'cbsRecolher', tipo: 'moeda' },
+      { titulo: 'IBS a recolher', campo: 'ibsRecolher', tipo: 'moeda' },
+      { titulo: 'ICMS', campo: 'icms', tipo: 'moeda' },
+      { titulo: 'Carga no cenário', campo: 'cargaCenario', tipo: 'moeda' },
+      { titulo: 'Diferença', campo: 'diferenca', tipo: 'moeda' },
+    ];
+    const comTotal = (meses, total) => meses.concat([Object.assign({}, total, { mes: 'Total', mesOrigem: '' })]);
+    comp.tabela(d.querySelector('[data-mensal]'), { busca: false, porPagina: 20, colunas: colunasMes, linhas: comTotal(c.meses, t) });
+    (c.estabelecimentos || []).forEach((e, i) => {
+      comp.tabela(d.querySelector(`[data-mensal-estab="${i}"]`), { busca: false, porPagina: 20, colunas: colunasMes, linhas: comTotal(e.meses, e.total) });
     });
+    if ((c.estabelecimentos || []).length) {
+      // uma linha por estabelecimento e o consolidado no fim
+      const linhasEstab = c.estabelecimentos.map((e) => Object.assign({ estab: rotuloEstab(e) }, e.total))
+        .concat([Object.assign({ estab: 'Consolidado (empresa)', consolidado: true }, t)]);
+      comp.tabela(d.querySelector('[data-estab]'), {
+        busca: false,
+        colunas: [
+          { titulo: 'Estabelecimento', campo: 'estab', render: (l) => (l.consolidado ? `<strong>${esc(l.estab)}</strong>` : esc(l.estab)), ordenar: false },
+          { titulo: 'Carga atual', campo: 'cargaAtual', tipo: 'moeda' },
+          { titulo: 'Base das vendas', campo: 'baseVendas', tipo: 'moeda' },
+          { titulo: 'CBS bruta', campo: 'cbsBruta', tipo: 'moeda' },
+          { titulo: 'Créditos de CBS', campo: 'creditosCbs', tipo: 'moeda' },
+          { titulo: 'CBS a recolher', campo: 'cbsRecolher', tipo: 'moeda' },
+          { titulo: 'IBS a recolher', campo: 'ibsRecolher', tipo: 'moeda' },
+          { titulo: 'ICMS', campo: 'icms', tipo: 'moeda' },
+          { titulo: 'Carga no cenário', campo: 'cargaCenario', tipo: 'moeda' },
+          { titulo: 'Diferença', campo: 'diferenca', tipo: 'moeda' },
+        ],
+        linhas: linhasEstab,
+      });
+    }
     comp.tabela(d.querySelector('[data-cat]'), {
       busca: false,
       colunas: [{ titulo: 'Natureza', campo: 'natureza' }, { titulo: 'Categoria', campo: 'categoria' }, { titulo: 'Itens', campo: 'itens', tipo: 'num' },

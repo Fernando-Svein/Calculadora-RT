@@ -175,6 +175,7 @@ public final class XmlFiscalParser {
         d.emitenteCrt = texto(emit, "CRT");
         d.emitenteFantasia = texto(emit, "xFant");
         d.emitenteMunicipio = inteiro(texto(primeiro(emit, "enderEmit"), "cMun"));
+        d.emitenteMunicipioNome = texto(primeiro(emit, "enderEmit"), "xMun");
         if (dest != null) {
             d.destinatarioCnpj = coalesce(texto(dest, "CNPJ"), coalesce(texto(dest, "CPF"), texto(dest, "idEstrangeiro")));
             d.destinatarioNome = texto(dest, "xNome");
@@ -233,6 +234,10 @@ public final class XmlFiscalParser {
         Element pis = filho(imposto, "PIS");
         if (pis != null) {
             soma(it, "vPIS", texto(primeiroFilhoElemento(pis), "vPIS"));
+            BigDecimal p = decimal(texto(primeiroFilhoElemento(pis), "pPIS"));
+            if (p != null && p.signum() > 0) {
+                it.aliquotaPis = p;
+            }
         }
         Element cofins = filho(imposto, "COFINS");
         if (cofins != null) {

@@ -152,7 +152,23 @@ public class ProjecaoController {
         e.put("uf", d.uf);
         e.put("municipio", d.municipio);
         r.put("empresa", e);
+        // matriz primeiro, depois as filiais com mais notas
+        r.put("estabelecimentos", ProjecaoService.ordemEstabelecimentos(d).stream()
+                .map(x -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("cnpj", x.cnpj);
+                    m.put("nome", x.nome);
+                    m.put("matriz", x.matriz());
+                    m.put("uf", x.uf);
+                    m.put("municipio", x.municipio);
+                    m.put("nomeMunicipio", x.nomeMunicipio);
+                    m.put("notasEmitidas", x.notasEmitidas);
+                    m.put("notasRecebidas", x.notasRecebidas);
+                    m.put("escrituracoes", x.escrituracoes);
+                    return m;
+                }).toList());
         r.put("incidencia", d.incidencia);
+        r.put("incidenciaNotas", d.incidencia == null ? d.incidenciaPelasNotas() : null);
         r.put("documentosXml", d.documentosXml);
         r.put("lancamentosSped", d.lancamentosSped);
 
@@ -189,8 +205,22 @@ public class ProjecaoController {
             x.put("comprasSimples", v[3]);
             x.put("devolucoesCompra", v[4]);
             Apuracao a = d.apuracoes.get(m);
-            x.put("pis", a == null ? null : a.pis);
-            x.put("cofins", a == null ? null : a.cofins);
+            DadosProjecao.PisCofinsNotas pn = d.pisCofinsNotas.get(m);
+            boolean semEfd = a == null || a.pis == null;
+            if (semEfd && pn != null && d.pisCofinsDasNotas()) {
+                // regime cumulativo sem a EFD Contribuições: o destacado nas notas é o valor a recolher estimado
+                x.put("pis", pn.pisCumulativo());
+                x.put("cofins", pn.cofinsCumulativo());
+                x.put("pisCofinsOrigem", "notas");
+            } else {
+                x.put("pis", a == null ? null : a.pis);
+                x.put("cofins", a == null ? null : a.cofins);
+                x.put("pisCofinsOrigem", semEfd ? null : "efd");
+            }
+            if (semEfd && pn != null) {
+                x.put("pisNotas", pn.pis);
+                x.put("cofinsNotas", pn.cofins);
+            }
             x.put("icms", a == null ? null : a.icms);
             x.put("icmsProprio", a == null ? null : a.icmsProprio);
             x.put("icmsSt", a == null ? null : a.icmsSt);

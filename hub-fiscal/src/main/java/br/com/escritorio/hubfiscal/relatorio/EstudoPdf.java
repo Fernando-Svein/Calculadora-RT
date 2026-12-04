@@ -104,6 +104,9 @@ public final class EstudoPdf {
             creditosPorMes();
             cbsMesAMes();
             comparativoFinal();
+            if (!c.estabelecimentos.isEmpty()) {
+                porEstabelecimento();
+            }
             if (!c.rejeitados.isEmpty()) {
                 recusados();
             }
@@ -208,7 +211,13 @@ public final class EstudoPdf {
             case "2" -> "Incidência cumulativa do PIS/Cofins identificada na EFD Contribuições (em regra, Lucro Presumido): "
                     + "no IBS/CBS a empresa passa a ter crédito amplo sobre as aquisições.";
             case "3" -> "Incidências cumulativa e não cumulativa do PIS/Cofins na EFD Contribuições.";
-            default -> "Regime do PIS/Cofins não identificado (envie a EFD Contribuições).";
+            default -> "2".equals(r.empresa.get("incidenciaNotas"))
+                    ? "Regime cumulativo do PIS/Cofins indicado pelas alíquotas das notas (0,65% e 3%; em regra, Lucro Presumido). "
+                            + "Sem a EFD Contribuições, o PIS e a Cofins atuais são os destacados nas notas emitidas: "
+                            + "no IBS/CBS a empresa passa a ter crédito amplo sobre as aquisições."
+                    : "1".equals(r.empresa.get("incidenciaNotas"))
+                            ? "Regime não cumulativo do PIS/Cofins indicado pelas alíquotas das notas (1,65% e 7,6%)."
+                            : "Regime do PIS/Cofins não identificado (envie a EFD Contribuições).";
         } + " Bases e créditos futuros sujeitos à validação.", M, 12);
     }
 
@@ -335,6 +344,24 @@ public final class EstudoPdf {
         tabela(new String[] { "Composição", "Atual", "Cenário " + c.ano }, new float[] { 2.2f, 1, 1 }, l, true);
         nota("Não é previsão de imposto efetivo: validar estoque, despesas, estornos e créditos com o responsável fiscal."
                 + (c.substituiPisCofins ? "" : " Em 2026 a CBS e o IBS de teste não aumentam a carga."));
+    }
+
+    /** Matriz e filiais: o resultado de cada estabelecimento, com o município dele, e o consolidado da empresa no fim. */
+    private void porEstabelecimento() throws IOException {
+        nova("Resultado por estabelecimento e consolidado", "Cada estabelecimento calculado com o próprio município | " + c.ano);
+        List<List<String>> l = new ArrayList<>();
+        for (ResultadoProjecao.PorEstabelecimento e : c.estabelecimentos) {
+            Mes t = e.total;
+            l.add(List.of(e.getRotulo(), moeda(t.cargaAtual), moeda(t.baseVendas), moeda(t.cbsRecolher), moeda(t.ibsRecolher),
+                    moeda(t.icms), moeda(t.cargaCenario), moeda(t.diferenca)));
+        }
+        Mes t = c.total;
+        l.add(List.of("Consolidado (empresa)", moeda(t.cargaAtual), moeda(t.baseVendas), moeda(t.cbsRecolher), moeda(t.ibsRecolher),
+                moeda(t.icms), moeda(t.cargaCenario), moeda(t.diferenca)));
+        tabela(new String[] { "Estabelecimento", "Carga atual", "Base das vendas", "CBS a recolher", "IBS a recolher", "ICMS",
+                "Carga no cenário", "Diferença" }, new float[] { 3f, 1, 1, 1, 1, 1, 1, 1 }, l, true);
+        nota("Despesas do balancete e crédito do estoque são da empresa: entram só no consolidado. PIS e Cofins vêm da EFD "
+                + "Contribuições, que é centralizada na matriz. O detalhe mês a mês de cada estabelecimento está na planilha Excel.");
     }
 
     private void recusados() throws IOException {

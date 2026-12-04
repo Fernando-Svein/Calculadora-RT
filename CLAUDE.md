@@ -54,27 +54,20 @@ nome, CNPJ ou dado de cliente.
   - Ordem de busca: 7-Zip do Windows, depois `/usr/local/bin/7zz`, depois `bsdtar`.
   - O pacote `7zip` do Ubuntu **não tem RAR** (extrai os arquivos vazios). Por isso o `hub.sh` instala o 7-Zip oficial
     25.01 com SHA-256 fixo.
+- **Projeção com matriz e filial** (`ImportacaoProjecao.escolherPrincipal`, `ProjecaoService.locais`):
+  - todas as notas da raiz do CNPJ entram; a empresa mostrada é a matriz (0001), senão a de mais notas;
+  - o resultado sai por estabelecimento (`ResultadoProjecao.PorEstabelecimento`) e consolidado, na tela, no PDF e no
+    Excel;
+  - a matriz usa o município escolhido na tela; as filiais usam o próprio município;
+  - despesas do balancete e crédito do estoque entram só no consolidado.
+- **PIS/Cofins sem a EFD Contribuições** (`DadosProjecao.PisCofinsNotas`):
+  - o regime sai da alíquota das notas (pPIS 0,65 = cumulativo; 1,65 = não cumulativo);
+  - no cumulativo, a carga atual é o destacado nas vendas menos 0,65% e 3% da base das devoluções;
+  - no não cumulativo, o campo fica vazio e o destacado aparece só como referência, porque não desconta os créditos;
+  - o ICMS nunca vem da nota: só da EFD ICMS/IPI ou digitado.
 
-## Em andamento (parado em 03/12/2026)
+## Em aberto
 
-**Projeção com matriz e filial.** Um cliente com a matriz numa UF e a filial em outra enviou os XMLs de saída dos dois
-estabelecimentos (vários RARs). A tela da Projeção mostrou só o CNPJ da filial.
-
-Diagnóstico pelo código (ainda não confirmado rodando):
-- `ImportacaoProjecao.empresa()` agrupa pela raiz do CNPJ, então as notas da matriz e da filial entram todas.
-- Mas `empresaCnpj` é o **primeiro** CNPJ encontrado, e o nome, a UF e o município vêm do primeiro documento
-  (`preencherEmpresa`).
-- A tela (`projecao.js`, cabeçalho "2. Revisão antes de calcular") mostra um CNPJ só.
-- A projeção calcula tudo com **um único município/UF**, mesmo com estabelecimentos em UFs diferentes.
-
-Próximos passos:
-1. Confirmar com os arquivos do cliente, que ficam no PC do usuário e não estão no repositório. Pedir o caminho.
-   Contar as notas por CNPJ emitente.
-2. Mostrar os estabelecimentos na tela da projeção (CNPJ, UF e quantidade de notas).
-3. Decidir **com o usuário** como tratar UF e município diferentes: cada estabelecimento calcula com o próprio município,
-   ou todos com o da matriz.
-
-**Também em aberto:**
 - Etapa 2 da classificação: guardar a decisão do contador por empresa e produto, para o item voltar como Conferido nos
   lotes seguintes.
 - Opcional: fazer o CI tentar baixar o Maven de novo antes de falhar.

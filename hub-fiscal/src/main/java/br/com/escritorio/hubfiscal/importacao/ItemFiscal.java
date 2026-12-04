@@ -36,6 +36,8 @@ public class ItemFiscal {
     public BigDecimal valor;
     /** Desconto do item (vDesc no XML; VL_DESC no C170). */
     public BigDecimal desconto;
+    /** Alíquota do PIS destacada no item (pPIS do XML), em %: 0,65 indica o regime cumulativo; 1,65, o não cumulativo. */
+    public BigDecimal aliquotaPis;
     /** Chave do documento (XML; C100 do SPED): evita contar a mesma nota duas vezes nas vendas por NCM. */
     public String chave;
     /**

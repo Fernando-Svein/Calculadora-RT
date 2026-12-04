@@ -288,9 +288,14 @@ public class ImportacaoProjecao {
             d.documentosXml++;
             d.arquivos.put(doc.arquivo, doc.origem + " nº " + doc.numero + " – " + (propria ? "emitida" : "recebida") + " pela empresa, "
                     + doc.itens.size() + " item(ns)");
-            preencherEmpresa(d, doc, propria);
+            registrarNota(d, doc, propria);
+            String estab = cnpjCompleto(propria ? doc.emitenteCnpj : doc.destinatarioCnpj);
             for (ItemFiscal it : doc.itens) {
-                agregar(d, lancamento(doc, it, propria));
+                LancamentoFiscal lanc = lancamento(doc, it, propria);
+                Natureza n = agregar(d, lanc, estab);
+                if (n != null) {
+                    somarPisCofinsNotas(d, lanc, n.tipo(), estab, it.aliquotaPis);
+                }
             }
         }
 
@@ -302,6 +307,9 @@ public class ImportacaoProjecao {
             try {
                 switch (p.formato()) {
                     case "SPED" -> {
+                        // o registro 0000 diz de qual estabelecimento é a escrituração
+                        Cabecalho cab = cabecalhos.get(p);
+                        String estab = cab == null ? null : cnpjCompleto(cab.cnpj());
                         SpedProjecaoParser.Leitura s = SpedProjecaoParser.ler(p.fonte(), lanc -> {
                             if (lanc.chave() != null && chavesXml.contains(lanc.chave())) {
                                 semXml.merge("dup", 1, Integer::sum);
@@ -311,9 +319,10 @@ public class ImportacaoProjecao {
                                 servicosSped[0]++;
                                 return; // serviços já vieram nos XMLs de NFS-e
                             }
-                            agregar(d, lanc);
+                            agregar(d, lanc, estab);
                         });
                         d.lancamentosSped += s.lancamentos();
+                        registrarEscrituracao(d, s.cnpj(), s.nome(), s.uf(), s.municipio());
                         if (d.empresaNome == null) {
                             d.empresaNome = s.nome();
                         }
@@ -327,6 +336,11 @@ public class ImportacaoProjecao {
                             d.incidencia = s.incidencia();
                         }
                         s.apuracoes().forEach((mes, a) -> juntar(d.apuracoes.computeIfAbsent(mes, k -> new Apuracao()), a));
+                        String estabAp = estab != null ? estab : cnpjCompleto(s.cnpj());
+                        if (estabAp != null) {
+                            Map<YearMonth, Apuracao> doEstab = d.apuracoesPorEstabelecimento.computeIfAbsent(estabAp, k -> new java.util.TreeMap<>());
+                            s.apuracoes().forEach((mes, a) -> juntar(doEstab.computeIfAbsent(mes, k -> new Apuracao()), a));
+                        }
                         d.inventarios.addAll(s.inventarios());
                         d.arquivos.put(p.nome(), s.tipo() + " de " + s.nome() + " (" + s.dataInicial() + " a " + s.dataFinal() + "): "
                                 + s.lancamentos() + " lançamento(s)" + (s.documentosCancelados() > 0 ? ", " + s.documentosCancelados()
@@ -336,6 +350,7 @@ public class ImportacaoProjecao {
                     case "ECD", "ECF" -> {
                         ContabilParser.Leitura c = ContabilParser.ler(p.fonte(), p.nome());
                         d.contas.addAll(c.contas());
+                        registrarEscrituracao(d, c.cnpj(), c.nome(), null, null);
                         if (d.empresaNome == null) {
                             d.empresaNome = c.nome();
                         }
@@ -363,6 +378,7 @@ public class ImportacaoProjecao {
                 d.avisos.add(p.nome() + ": não foi possível ler (" + e.getMessage() + ")");
             }
         }
+        escolherPrincipal(d);
         if (semXml.containsKey("dup")) {
             d.avisos.add(semXml.get("dup") + " lançamento(s) do SPED de notas que também vieram em XML foram contados uma vez só (pelo XML).");
         }
@@ -382,7 +398,25 @@ public class ImportacaoProjecao {
         if (d.municipio == null) {
             d.avisos.add("Município da empresa não identificado: escolha-o na tela antes de calcular.");
         }
+        avisoPisCofinsNotas(d);
         return d;
+    }
+
+    /** Meses sem a EFD Contribuições: diz se o PIS e a Cofins vieram das notas ou por que não vieram. */
+    private static void avisoPisCofinsNotas(DadosProjecao d) {
+        long semEfd = d.pisCofinsNotas.keySet().stream().filter(m -> d.apuracoes.get(m) == null || d.apuracoes.get(m).pis == null).count();
+        if (semEfd == 0) {
+            return;
+        }
+        if (d.pisCofinsDasNotas()) {
+            d.avisos.add("PIS e Cofins de " + semEfd + " mês(es) sem a EFD Contribuições: preenchidos com o destacado nas notas emitidas "
+                    + "(vendas − devoluções). As notas indicam o regime cumulativo (PIS 0,65% e Cofins 3%), sem crédito nas compras. "
+                    + "Receitas sem nota, retenções e ajustes não entram: confira com as guias (DARF).");
+        } else if ("1".equals(d.incidencia != null ? d.incidencia : d.incidenciaPelasNotas())) {
+            d.avisos.add("PIS e Cofins sem a EFD Contribuições: as notas indicam o regime não cumulativo (PIS 1,65% e Cofins 7,6%), em "
+                    + "que o destacado nas vendas não desconta os créditos das compras. Envie a EFD Contribuições ou digite o valor das guias "
+                    + "(o destacado aparece embaixo de cada mês só como referência).");
+        }
     }
 
     /** Empresa analisada: CNPJ do SPED (ou da ECD/ECF); sem escrituração, o que mais aparece como emitente/destinatário. */
@@ -560,19 +594,92 @@ public class ImportacaoProjecao {
         return null;
     }
 
-    private static void preencherEmpresa(DadosProjecao d, DocumentoFiscal doc, boolean propria) {
+    /** Conta a nota no estabelecimento da empresa (o emitente, se ela emitiu; o destinatário, se recebeu). */
+    private static void registrarNota(DadosProjecao d, DocumentoFiscal doc, boolean propria) {
+        String cnpj = propria ? doc.emitenteCnpj : doc.destinatarioCnpj;
+        if (cnpj == null || cnpj.length() != 14) {
+            return;
+        }
+        DadosProjecao.Estabelecimento e = d.estabelecimentos.computeIfAbsent(cnpj, DadosProjecao.Estabelecimento::new);
         if (propria) {
-            if (d.empresaNome == null) {
-                d.empresaNome = doc.emitenteNome;
+            e.notasEmitidas++;
+            // a nota emitida traz o endereço do próprio estabelecimento
+            if (e.nome == null) {
+                e.nome = doc.emitenteNome;
             }
-            if (d.uf == null) {
-                d.uf = doc.emitenteUf;
+            if (e.uf == null) {
+                e.uf = doc.emitenteUf;
             }
-            if (d.municipio == null) {
-                d.municipio = doc.emitenteMunicipio;
+            if (e.municipio == null) {
+                e.municipio = doc.emitenteMunicipio;
             }
-        } else if (d.empresaNome == null) {
-            d.empresaNome = doc.destinatarioNome;
+            if (e.nomeMunicipio == null && doc.emitenteMunicipioNome != null && doc.emitenteMunicipio != null
+                    && doc.emitenteMunicipio.equals(e.municipio)) {
+                e.nomeMunicipio = doc.emitenteMunicipioNome;
+            }
+        } else {
+            e.notasRecebidas++;
+            if (e.nome == null) {
+                e.nome = doc.destinatarioNome;
+            }
+        }
+    }
+
+    /** SPED, ECD ou ECF: o registro 0000 é do estabelecimento (CNPJ completo). */
+    private static void registrarEscrituracao(DadosProjecao d, String cnpj, String nome, String uf, Integer municipio) {
+        if (cnpj == null || cnpj.length() != 14) {
+            return;
+        }
+        DadosProjecao.Estabelecimento e = d.estabelecimentos.computeIfAbsent(cnpj, DadosProjecao.Estabelecimento::new);
+        e.escrituracoes++;
+        // a escrituração é a fonte cadastral: prevalece sobre o que veio das notas
+        if (nome != null) {
+            e.nome = nome;
+        }
+        if (uf != null) {
+            e.uf = uf;
+        }
+        if (municipio != null) {
+            if (!municipio.equals(e.municipio)) {
+                e.nomeMunicipio = null; // o nome que veio das notas era de outro código
+            }
+            e.municipio = municipio;
+        }
+    }
+
+    /**
+     * Empresa mostrada na tela e município usado no cálculo: o da matriz, se ela está nos arquivos; senão, o do
+     * estabelecimento com mais notas. Antes vinha do primeiro arquivo lido, e com matriz e filial em UFs diferentes a
+     * projeção mostrava a filial e calculava tudo com o município dela, conforme a ordem do envio (03/12/2026).
+     */
+    static void escolherPrincipal(DadosProjecao d) {
+        DadosProjecao.Estabelecimento p = d.estabelecimentos.values().stream()
+                .max(java.util.Comparator.comparing(DadosProjecao.Estabelecimento::matriz)
+                        .thenComparingInt(DadosProjecao.Estabelecimento::notas)
+                        .thenComparingInt(e -> e.escrituracoes)
+                        .thenComparing(e -> e.cnpj, java.util.Comparator.reverseOrder()))
+                .orElse(null);
+        if (p == null) {
+            return;
+        }
+        d.empresaCnpj = p.cnpj;
+        if (p.nome != null) {
+            d.empresaNome = p.nome;
+        }
+        if (p.municipio != null) {
+            d.municipio = p.municipio;
+            d.uf = p.uf;
+        } else if (p.uf != null) {
+            d.uf = p.uf;
+        }
+        if (d.estabelecimentos.size() > 1) {
+            List<String> ufs = d.estabelecimentos.values().stream().map(e -> e.uf).filter(java.util.Objects::nonNull)
+                    .distinct().toList();
+            d.avisos.add(d.estabelecimentos.size() + " estabelecimentos (matriz e filiais) nos arquivos"
+                    + (ufs.size() > 1 ? ", em UFs diferentes (" + String.join(", ", ufs) + ")" : "")
+                    + ". O resultado sai por estabelecimento e consolidado: "
+                    + (p.matriz() ? "a matriz" : "o estabelecimento com mais notas") + " usa o município escolhido na tela; "
+                    + "os demais, o próprio município.");
         }
     }
 
@@ -596,20 +703,65 @@ public class ImportacaoProjecao {
                 doc.modelo, it.ncm, it.nbs, it.cstAtual(), it.cClassTribAtual(), c, "XML", simples, it.descricao);
     }
 
-    private static void agregar(DadosProjecao d, LancamentoFiscal l) {
+    private static String cnpjCompleto(String cnpj) {
+        return cnpj != null && cnpj.length() == 14 ? cnpj : null;
+    }
+
+    /** Natureza do lançamento agregado; null se ficou de fora (sem mês ou sem valores). */
+    private static Natureza agregar(DadosProjecao d, LancamentoFiscal l, String estabelecimento) {
         if (l.mes() == null || l.componentes().isEmpty()) {
-            return;
+            return null;
         }
         Natureza n = ClassificadorOperacao.classificar(l);
         if (n.tipo() == Tipo.FORA) {
             DadosProjecao.Soma s = new DadosProjecao.Soma();
             s.componentes.putAll(l.componentes());
             d.foraPorCfop.merge(l.cfop() == null ? "sem CFOP" : l.cfop(), s.valorOperacao(), BigDecimal::add);
-            return;
+            return n;
         }
         Grupo g = new Grupo(l.mes(), n.tipo(), n.categoria(), modeloCalculo(l.modelo()), l.ncm(), l.nbs(), l.cst(), l.cClassTrib(),
-                n.tipo() == Tipo.COMPRA && l.fornecedorSimples());
+                n.tipo() == Tipo.COMPRA && l.fornecedorSimples(), estabelecimento);
         d.grupos.computeIfAbsent(g, k -> new DadosProjecao.Soma()).somar(l.componentes());
+        return n;
+    }
+
+    /**
+     * PIS e Cofins destacados nas vendas (somam) e nas devoluções de vendas (subtraem), do mês e do estabelecimento.
+     * A alíquota das vendas indica o regime quando a EFD Contribuições não veio.
+     */
+    private static void somarPisCofinsNotas(DadosProjecao d, LancamentoFiscal l, Tipo tipo, String estab, BigDecimal aliquota) {
+        int sinal = tipo == Tipo.VENDA ? 1 : tipo == Tipo.DEVOLUCAO_VENDA ? -1 : 0;
+        if (sinal == 0) {
+            return;
+        }
+        BigDecimal pis = BigDecimal.ZERO;
+        BigDecimal cofins = BigDecimal.ZERO;
+        BigDecimal baseDev = BigDecimal.ZERO;
+        if (sinal > 0) {
+            pis = l.componentes().getOrDefault("vPIS", BigDecimal.ZERO);
+            cofins = l.componentes().getOrDefault("vCOFINS", BigDecimal.ZERO);
+            if (aliquota != null) {
+                d.aliquotasPisNotas.merge(aliquota.stripTrailingZeros().toPlainString(), 1, Integer::sum);
+            }
+        } else {
+            DadosProjecao.Soma s = new DadosProjecao.Soma();
+            s.componentes.putAll(l.componentes());
+            baseDev = s.valorOperacao().subtract(l.componentes().getOrDefault("vICMS", BigDecimal.ZERO));
+        }
+        if (pis.signum() == 0 && cofins.signum() == 0 && baseDev.signum() == 0) {
+            return;
+        }
+        List<DadosProjecao.PisCofinsNotas> destinos = new ArrayList<>();
+        destinos.add(d.pisCofinsNotas.computeIfAbsent(l.mes(), k -> new DadosProjecao.PisCofinsNotas()));
+        if (estab != null) {
+            destinos.add(d.pisCofinsNotasPorEstabelecimento.computeIfAbsent(estab, k -> new java.util.TreeMap<>())
+                    .computeIfAbsent(l.mes(), k -> new DadosProjecao.PisCofinsNotas()));
+        }
+        for (DadosProjecao.PisCofinsNotas x : destinos) {
+            x.pis = x.pis.add(pis);
+            x.cofins = x.cofins.add(cofins);
+            x.baseDevolucoes = x.baseDevolucoes.add(baseDev);
+        }
     }
 
     /** Modelo usado na calculadora oficial: NF-e 55, NFC-e 65 (inclui cupom e SAT), CT-e 57, NFCom 62, NF3e 66, NFS-e 91. */

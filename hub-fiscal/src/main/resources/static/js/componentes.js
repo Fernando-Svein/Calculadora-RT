@@ -328,6 +328,10 @@
   }
 
   // ------------------------------------------------------------------ upload
+  const LIMITE_ENVIO = 600 * 1024 * 1024;
+  const LIMITE_ARQUIVO = 300 * 1024 * 1024;
+  const LIMITE_QTDE = 990; // max-part-count 1000, com folga para os demais campos do formulário
+
   function upload(container, opts = {}) {
     let arquivos = [];
     const raiz = el(`<div>
@@ -343,6 +347,7 @@
           <button type="button" class="btn-link arquivos-limpar">Remover todos</button>
         </div>
         <ul class="lista-arquivos"></ul>
+        <div class="erro-caixa u-mt-8 arquivos-limite" role="alert" hidden></div>
       </div>
     </div>`);
     container.appendChild(raiz);
@@ -369,7 +374,29 @@
           + `<button type="button" class="btn-link" data-rm="${i}" title="Remover ${esc(f.name)}" aria-label="Remover ${esc(f.name)}">×</button></li>`)).join('')
         || (termo ? '<li class="sutil">Nenhum arquivo com esse nome.</li>' : '');
       lista.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => { arquivos.splice(Number(b.dataset.rm), 1); desenhar(); }; });
+      const ex = excesso();
+      const caixaLimite = raiz.querySelector('.arquivos-limite');
+      caixaLimite.hidden = !ex;
+      caixaLimite.textContent = ex || '';
       opts.aoMudar && opts.aoMudar(arquivos);
+    };
+    // limites do servidor (application.yml: max-request-size, max-file-size e max-part-count): passando deles, o
+    // servidor corta a conexão no meio do envio e a tela ficava parada em "Enviando arquivos..."
+    const excesso = () => {
+      const total = arquivos.reduce((s, f) => s + f.size, 0);
+      const grandes = arquivos.filter((f) => f.size > LIMITE_ARQUIVO);
+      if (total > LIMITE_ENVIO) {
+        return `Os arquivos somam ${tamanho(total)}, e o limite é de ${tamanho(LIMITE_ENVIO)} por envio. Retire arquivos (por exemplo, `
+          + 'meses fora dos últimos 12, arquivos repetidos ou recibos .REC) antes de enviar.';
+      }
+      if (grandes.length) {
+        return `${grandes.length === 1 ? 'O arquivo' : 'Os arquivos'} ${grandes.map((f) => `${f.name} (${tamanho(f.size)})`).join(', ')} `
+          + `${grandes.length === 1 ? 'passa' : 'passam'} do limite de ${tamanho(LIMITE_ARQUIVO)} por arquivo. Divida em ZIPs menores.`;
+      }
+      if (arquivos.length > LIMITE_QTDE) {
+        return `São ${arquivos.length} arquivos, e o limite é de ${LIMITE_QTDE} por envio. Junte os XMLs em ZIP.`;
+      }
+      return null;
     };
     filtro.oninput = desenhar;
     raiz.querySelector('.arquivos-limpar').onclick = () => { arquivos = []; desenhar(); };
@@ -387,7 +414,7 @@
     zona.ondragover = (e) => { e.preventDefault(); zona.classList.add('arrastando'); };
     zona.ondragleave = () => zona.classList.remove('arrastando');
     zona.ondrop = (e) => { e.preventDefault(); zona.classList.remove('arrastando'); adicionar(e.dataTransfer.files); };
-    return { arquivos: () => arquivos, limpar: () => { arquivos = []; desenhar(); } };
+    return { arquivos: () => arquivos, limpar: () => { arquivos = []; desenhar(); }, excesso };
   }
 
   /** Envia FormData com progresso (XHR). Resolve com {ok, status, data}. */

@@ -103,6 +103,8 @@
 
     el.querySelector('[data-ler]').onclick = async (e) => {
       const btn = e.currentTarget;
+      const excesso = up.excesso();
+      if (excesso) { Hub.toast(excesso, 'erro'); return; }
       const fd = new FormData();
       up.arquivos().forEach((f) => fd.append('arquivos', f, f.name));
       btn.disabled = true;

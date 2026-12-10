@@ -77,6 +77,8 @@
 
     let enviou = false;
     el.querySelector('[data-proc]').onclick = async (e) => {
+      const excesso = up.excesso();
+      if (excesso) { Hub.toast(excesso, 'erro'); return; }
       enviou = true;
       const btn = e.target;
       const fd = new FormData();

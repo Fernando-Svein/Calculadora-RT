@@ -106,6 +106,33 @@ class RelatoriosPorEstabelecimentoTest {
     }
 
     @Test
+    void pdfSeparaVendasDeMercadoriasEServicos() throws Exception {
+        ResultadoProjecao r = resultado();
+        Cenario c = r.cenarios.get(0);
+        String vendas = ClassificadorOperacao.Tipo.VENDA.rotulo();
+        c.porCategoria.add(new ResultadoProjecao.Linha(vendas, ClassificadorOperacao.Categoria.MERCADORIA.rotulo(), 3,
+                new BigDecimal("1000.00"), new BigDecimal("104.00"), new BigDecimal("1.00")));
+        c.porCategoria.add(new ResultadoProjecao.Linha(vendas, ClassificadorOperacao.Categoria.SERVICO.rotulo(), 2,
+                new BigDecimal("3000.00"), new BigDecimal("124.80"), new BigDecimal("1.20")));
+        c.porCategoria.add(new ResultadoProjecao.Linha(ClassificadorOperacao.Tipo.DEVOLUCAO_VENDA.rotulo(), "", 1,
+                new BigDecimal("100.00"), new BigDecimal("10.40"), new BigDecimal("0.10")));
+        String texto;
+        try (PDDocument d = Loader.loadPDF(EstudoPdf.gerar(r, "c1", null, null))) {
+            texto = new PDFTextStripper().getText(d);
+        }
+        assertTrue(texto.contains("Vendas: mercadorias e serviços"), texto);
+        assertTrue(texto.contains("75,0% das vendas"), texto);
+        assertTrue(texto.contains("218,40"), "total da CBS = vendas − devoluções: " + texto);
+
+        // sem serviço, a página não aparece
+        c.porCategoria.remove(1);
+        try (PDDocument d = Loader.loadPDF(EstudoPdf.gerar(r, "c1", null, null))) {
+            texto = new PDFTextStripper().getText(d);
+        }
+        assertTrue(!texto.contains("Vendas: mercadorias e serviços"), texto);
+    }
+
+    @Test
     void planilhaGeraComEstabelecimentos() {
         byte[] xlsx = ProjecaoExcel.gerar(resultado());
         assertTrue(xlsx.length > 0);

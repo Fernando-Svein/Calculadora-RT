@@ -81,7 +81,8 @@ nome, CNPJ ou dado de cliente.
     mesmo arquivo ou separado). A solicitação de análise (101103) não cancela;
   - o ISS fica em `ItemFiscal.valorIss`, fora dos componentes, para a auditoria não mudar. Na projeção sai da base
     até 2032;
-  - no PIS/Cofins pelas notas (cumulativo), o serviço entra com 0,65% e 3% do valor, porque a NFS-e não destaca.
+  - no PIS/Cofins pelas notas (cumulativo), o serviço entra com 0,65% e 3% do valor, porque a NFS-e não destaca;
+  - havendo serviço prestado, o estudo mostra "Vendas: mercadorias e serviços" (página no PDF e quadro na tela).
 
 ## Em aberto
 

@@ -114,8 +114,8 @@ abre a imagem e regrava como um PNG novo, reduzido para no máximo 640 × 320 px
   produto × CFOP × classificação usada nas saídas, com a situação de cada uma — Pronto (aceito pela calculadora oficial,
   traz o CST e o cClassTrib a parametrizar), Corrigir, Decidir ou Conferir operação (CFOP de remessa, transferência ou
   bonificação com outra classificação). Só as linhas Pronto devem ir para o ERP sem análise.
-- **Auditor com cenário TCU**: a CBS de cada item aparece calculada com a alíquota oficial (0,9% em 2026) e com a do cenário
-  (11,3%), lado a lado, na tela e no Excel; o status OK/Divergente segue a alíquota oficial.
+- **Auditor com cenário de CBS**: a CBS de cada item aparece calculada com a alíquota oficial (0,9% em 2026) e com a do cenário
+  (10,5%), lado a lado, na tela e no Excel; o status OK/Divergente segue a alíquota oficial.
 - **Base das calculadoras**: o topo mostra a data da última atualização da base e a da próxima verificação diária (timer
   das 03:00). O horário é registrado pelo `instalar.sh` e pelo `hub.sh atualizar-hub`/`verificar`; sem ele, aparece "não agendada".
 - **Atualizar agora** (Sistema → Situação do sistema, só administradores): o hub grava um pedido e a unidade
@@ -130,9 +130,9 @@ alíquotas de referência, atividades do Simples, ferramentas da NFS-e, códigos
 **Calculadoras:** simulador Regime Regular (vários itens, base pelos componentes da NF-e, IS, compra governamental, XML do grupo IBS/CBS),
 bases de cálculo, pedágio, simulador Simples Nacional e comparador Simples × regime regular.
 
-**Cenário de CBS (seletor "CBS" no topo):** simulações com 11,3% (TCU) sem alterar o cálculo oficial. Em 2026 o hub recalcula só a CBS
+**Cenário de CBS (seletor "CBS" no topo):** simulações com 10,5% (Cenário CBS) sem alterar o cálculo oficial. Em 2026 o hub recalcula só a CBS
 da resposta oficial; a partir de 2027 a alíquota vai como nominal para a calculadora, com a redução de 0,1 ponto em 2027 e 2028
-(ADCT, art. 127): 11,2% de CBS + 0,1% de IBS nesses anos. O seletor é a única fonte da alíquota de CBS em todas as telas.
+(ADCT, art. 127): 10,4% de CBS + 0,1% de IBS nesses anos. O seletor é a única fonte da alíquota de CBS em todas as telas.
 XML gerado e auditoria seguem a alíquota oficial. Configuração em `hub.cenario-cbs` no `application.yml`.
 
 **Processamento em lote (com Excel):** classificar cadastro a partir de SPED/XML e auditar o IBS/CBS destacado nos XMLs.

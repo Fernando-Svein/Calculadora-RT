@@ -89,11 +89,11 @@ hub:
   # comparador, alíquotas de referência, auditoria e projeção. Em 2026 a calculadora oficial calcula com a alíquota
   # de teste e o hub reescala só a CBS para "aliquota"; de 2027 em diante a alíquota do seletor vai como nominal.
   # XML gerado e o status da auditoria (OK/Divergente) usam sempre a alíquota oficial.
-  # Na projeção (cenário de 2027) a CBS é esta alíquota menos 0,1 ponto percentual (ADCT, art. 127: 11.3 → 11,2%).
+  # Na projeção (cenário de 2027) a CBS é esta alíquota menos 0,1 ponto percentual (ADCT, art. 127: 10.5 → 10,4%).
   # Para retirar o seletor, apague a linha "aliquota".
   cenario-cbs:
-    aliquota: 11.3
-    rotulo: Cenário TCU
+    aliquota: 10.5
+    rotulo: Cenário CBS
     # CBS de 2027 em diante com o seletor em "Oficial": a base oficial não publica alíquota de referência para
     # esses anos e a calculadora exige uma informada (8.8 = exemplo do contrato da calculadora).
     nominal-oficial: 8.8

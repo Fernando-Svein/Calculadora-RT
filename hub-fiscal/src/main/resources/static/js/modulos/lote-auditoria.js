@@ -37,7 +37,7 @@
           // trocou o seletor CBS do topo: a mesma auditoria é redesenhada (com ou sem a CBS do cenário)
           Hub.cenarioCbs.aoMudar(res, () => this.mostrar(res, d));
           const t = d.totais || {};
-          // CBS com a alíquota do cenário (ex.: TCU 11,3%), lado a lado com a oficial – só com o seletor do topo no cenário
+          // CBS com a alíquota do cenário (ex.: 10,5%), lado a lado com a oficial – só com o seletor do topo no cenário
           const cen = Hub.cenarioCbs.ativo() ? d.cenarioCbs : null;
           // alíquota oficial que gerou a CBS calculada (a mais frequente entre os itens auditados)
           const freq = {};

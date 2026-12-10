@@ -211,10 +211,12 @@ public class ImportacaoService {
         }
         if (XmlFiscalParser.pareceXml(conteudo)) {
             XmlFiscalParser.Leitura l = XmlFiscalParser.interpretar(nome, conteudo);
-            if (l.documento() != null) {
+            if (!l.documentos().isEmpty()) {
+                imp.documentos.addAll(l.documentos());
                 DocumentoFiscal d = l.documento();
-                imp.documentos.add(d);
-                imp.arquivos.put(nome, d.origem + " nº " + d.numero + " – " + d.itens.size() + " item(ns)");
+                imp.arquivos.put(nome, l.documentos().size() > 1 ? l.documentos().size() + " " + d.origem + " no arquivo"
+                        : d.origem + " nº " + d.numero + " – " + d.itens.size() + " item(ns)"
+                                + (d.situacao != null ? " – " + d.situacao : ""));
             } else {
                 if (l.chaveCancelada() != null) {
                     imp.cancelamentos.put(l.chaveCancelada(), nome);

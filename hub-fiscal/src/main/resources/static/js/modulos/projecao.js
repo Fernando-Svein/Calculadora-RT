@@ -195,7 +195,7 @@
       <p><strong>${esc(d.empresa.nome || 'Empresa')}</strong> · CNPJ ${esc(fmt.cnpj(d.empresa.cnpj))}
         ${d.incidencia ? ` · ${esc(INCIDENCIA[d.incidencia] || d.incidencia)}`
           : d.incidenciaNotas ? ` · ${esc(INCIDENCIA[d.incidenciaNotas])}, pelas alíquotas das notas` : ''}
-        <span class="sutil"> · ${fmt.num(d.documentosXml)} XML(s), ${fmt.num(d.lancamentosSped)} lançamento(s) do SPED, ${fmt.num(d.grupos)} grupo(s) para a calculadora</span></p>
+        <span class="sutil"> · ${fmt.num(d.documentosXml)} XML(s)${d.documentosXml ? ` (${fmt.num(d.notasSaida || 0)} de saída, ${fmt.num(d.notasEntrada || 0)} de entrada)` : ''},${fmt.num(d.lancamentosSped)} lançamento(s) do SPED, ${fmt.num(d.grupos)} grupo(s) para a calculadora</span></p>
       ${(d.avisos || []).length ? `<div class="aviso"><ul>${d.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
       ${tabelaEstabelecimentos(d.estabelecimentos || [])}
       ${!d.temMovimento ?'<div class="erro-caixa">Nenhuma venda foi lida: envie a EFD ICMS/IPI ou os XMLs de saída para projetar o débito.</div>' : ''}
@@ -418,6 +418,15 @@
       <h4 class="u-m-10-0-6">Mês a mês${(c.estabelecimentos || []).length ? ' (consolidado)' : ''}</h4><div data-mensal></div>
       ${(c.estabelecimentos || []).map((e, i) => `<details class="u-mt-8"><summary>Mês a mês – ${esc(rotuloEstab(e))}</summary>
         <div data-mensal-estab="${i}"></div></details>`).join('')}
+      ${(c.classificacoesVendas || []).length ? `<h4 class="u-m-14-0-6">Vendas por classificação aplicada</h4>
+        <p class="sutil u-m-0-0-12">De onde vem cada redução: a classificação da própria nota; sem ela, a que a empresa usa nas
+          demais notas do mesmo NCM/NBS; sem nenhuma, a sugestão pelo NCM/NBS, sem alíquota zero e só com benefício de anexo que combina
+          com a atividade da empresa${c.atividadeEmpresa ? ` (${esc(c.atividadeEmpresa)})` : ''}.</p>
+        <div data-classes></div>` : ''}
+      ${(c.beneficiosNaoAplicados || []).length ? `<h4 class="u-m-14-0-6">Benefícios a confirmar (fora do cálculo)</h4>
+        <p class="sutil u-m-0-0-12">NCMs/NBS com redução ou alíquota zero na tabela oficial que a projeção não aplicou sozinha.
+          Se o benefício valer para o produto, a carga projetada fica menor.</p>
+        <div data-beneficios></div>` : ''}
       <h4 class="u-m-14-0-6">Base e tributos por categoria</h4><div data-cat></div>
       ${c.despesas.length ? '<h4 class="u-m-14-0-6">Despesas do balancete usadas no crédito</h4><div data-desp></div>' : ''}
       ${c.rejeitados.length ? '<h4 class="u-m-14-0-6">Itens recusados pela calculadora oficial (fora dos totais)</h4><div data-rej></div>' : ''}
@@ -427,7 +436,9 @@
       { titulo: 'Carga atual', campo: 'cargaAtual', tipo: 'moeda' },
       { titulo: 'Base das vendas', campo: 'baseVendas', tipo: 'moeda' },
       { titulo: 'CBS bruta', campo: 'cbsBruta', tipo: 'moeda' },
-      { titulo: 'Crédito compras', exportar: (l) => Number(l.creditoComprasCbs) - Number(l.devolucaoCompraCbs), tipo: 'moeda' },
+      { titulo: 'Crédito compras', campo: 'creditoComprasCbs', tipo: 'moeda',
+        render: (l) => (c.semNotasDeCompra ? '<span class="sutil" title="Nenhuma nota de compra enviada">não estimado</span>' : fmt.valor(l.creditoComprasCbs)) },
+      { titulo: 'Estorno (devolução de compras)', exportar: (l) => -Number(l.devolucaoCompraCbs), tipo: 'moeda' },
       { titulo: 'Crédito despesas', campo: 'creditoDespesasCbs', tipo: 'moeda' },
       { titulo: 'Crédito estoque', campo: 'creditoEstoque', tipo: 'moeda' },
       { titulo: 'CBS a recolher', campo: 'cbsRecolher', tipo: 'moeda' },
@@ -460,6 +471,25 @@
           { titulo: 'Diferença', campo: 'diferenca', tipo: 'moeda' },
         ],
         linhas: linhasEstab,
+      });
+    }
+    if ((c.classificacoesVendas || []).length) {
+      comp.tabela(d.querySelector('[data-classes]'), {
+        busca: false,
+        colunas: [{ titulo: 'cClassTrib', campo: 'cClassTrib' }, { titulo: 'Descrição', campo: 'descricao' },
+          { titulo: 'Tratamento', campo: 'tratamento' }, { titulo: 'Origem da classificação', campo: 'origem' },
+          { titulo: 'NCMs/NBS', campo: 'ncms', tipo: 'num' }, { titulo: 'Base de vendas', campo: 'base', tipo: 'moeda' }],
+        linhas: c.classificacoesVendas,
+      });
+    }
+    if ((c.beneficiosNaoAplicados || []).length) {
+      comp.tabela(d.querySelector('[data-beneficios]'), {
+        porPagina: 20,
+        colunas: [{ titulo: 'NCM/NBS', campo: 'ncm' }, { titulo: 'Benefício na tabela', campo: 'cClassTrib',
+          render: (l) => `${esc(l.cClassTrib)} – ${esc(l.tratamento)}` },
+        { titulo: 'Aplicada', campo: 'aplicada' }, { titulo: 'Por que ficou fora', campo: 'motivo' },
+        { titulo: 'Base de vendas', campo: 'base', tipo: 'moeda' }],
+        linhas: c.beneficiosNaoAplicados,
       });
     }
     comp.tabela(d.querySelector('[data-cat]'), {

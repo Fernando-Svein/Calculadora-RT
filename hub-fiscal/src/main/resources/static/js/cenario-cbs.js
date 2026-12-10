@@ -1,5 +1,5 @@
 /*
-  Cenário da CBS: seletor no topo ("Oficial" × cenário, ex.: TCU 11,3%) – ÚNICA fonte da alíquota de CBS nas telas.
+  Cenário da CBS: seletor no topo ("Oficial" × cenário, ex.: 10,5%) – ÚNICA fonte da alíquota de CBS nas telas.
   Simulador, pedágio, comparador, alíquotas de referência, auditoria e projeção leem daqui e se recalculam sozinhos
   quando o seletor muda (aoMudar). Nenhuma tela tem seletor ou alíquota de CBS própria.
   A escolha fica no navegador (vale em todas as telas e entre visitas). A reescala é feita pelo servidor
@@ -25,7 +25,7 @@
   const anoDe = (data) => (data && /^\d{4}/.test(String(data)) ? Number(String(data).substring(0, 4)) : null);
 
   /**
-   * CBS do cenário na data: a de referência (ex.: TCU 11,3%) e, em 2027 e 2028, reduzida em 0,1 ponto percentual
+   * CBS do cenário na data: a de referência (ex.: 10,5%) e, em 2027 e 2028, reduzida em 0,1 ponto percentual
    * (ADCT, art. 127; a redução vem do servidor, em reducao20272028).
    */
   function aliquotaCenario(data) {
@@ -44,7 +44,7 @@
     return ativo() ? aliquotaCenario(data) : Number(config.nominalOficial || 8.8);
   }
 
-  /** Nome curto do que está valendo, para as telas: "Cenário TCU – 11,3%" ou "Oficial". */
+  /** Nome curto do que está valendo, para as telas: "Cenário CBS – 10,5%" ou "Oficial". */
   function descricao() {
     return ativo() ? `${config.rotulo || 'Cenário'} – ${Hub.fmt.pct(config.aliquota)}` : 'Oficial (calculadora da Receita)';
   }

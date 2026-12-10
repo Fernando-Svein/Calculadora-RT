@@ -70,6 +70,42 @@ class RelatoriosPorEstabelecimentoTest {
     }
 
     @Test
+    void semNotasDeCompraOPdfMostraCreditoNaoEstimadoEOEstornoSeparado() throws Exception {
+        ResultadoProjecao r = resultado();
+        Cenario c = r.cenarios.get(0);
+        c.semNotasDeCompra = true;
+        c.total.devolucaoCompraCbs = new BigDecimal("47.29");
+        String texto;
+        try (PDDocument d = Loader.loadPDF(EstudoPdf.gerar(r, "c1", null, null))) {
+            texto = new PDFTextStripper().getText(d);
+        }
+        assertTrue(texto.contains("não estimado"), texto);
+        assertTrue(texto.contains("Estorno: devoluções de compra"), texto);
+        assertTrue(ProjecaoExcel.gerar(r).length > 0);
+    }
+
+    @Test
+    void pdfMostraVendasPorClassificacaoEBeneficiosAConfirmar() throws Exception {
+        ResultadoProjecao r = resultado();
+        Cenario c = r.cenarios.get(0);
+        c.atividadeEmpresa = "Produtos para saúde / médico-hospitalares";
+        c.classificacoesVendas.add(new ResultadoProjecao.ClassificacaoVendas("200030", "Dispositivos médicos", "Redução 60%",
+                ProjecaoService.ORIGEM_SUGESTAO, 3, new BigDecimal("1000")));
+        c.classificacoesVendas.add(new ResultadoProjecao.ClassificacaoVendas("000001", "Integral", "Alíquota cheia",
+                ProjecaoService.ORIGEM_NOTA, 2, new BigDecimal("500")));
+        c.beneficiosNaoAplicados.add(new ResultadoProjecao.BeneficioNaoAplicado("90189099", "200004", "Alíquota zero",
+                "alíquota zero: só entra com a confirmação do contador", "200030", new BigDecimal("51.50")));
+        String texto;
+        try (PDDocument d = Loader.loadPDF(EstudoPdf.gerar(r, "c1", null, null))) {
+            texto = new PDFTextStripper().getText(d);
+        }
+        assertTrue(texto.contains("Vendas por classificação aplicada"), texto);
+        assertTrue(texto.contains("Redução 60%"), texto);
+        assertTrue(texto.contains("Alíquota zero: confirmar"), texto);
+        assertTrue(ProjecaoExcel.gerar(r).length > 0);
+    }
+
+    @Test
     void planilhaGeraComEstabelecimentos() {
         byte[] xlsx = ProjecaoExcel.gerar(resultado());
         assertTrue(xlsx.length > 0);

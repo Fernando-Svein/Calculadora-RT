@@ -38,6 +38,11 @@ public class ItemFiscal {
     public BigDecimal desconto;
     /** Alíquota do PIS destacada no item (pPIS do XML), em %: 0,65 indica o regime cumulativo; 1,65, o não cumulativo. */
     public BigDecimal aliquotaPis;
+    /**
+     * ISS da NFS-e (fora dos componentes: a auditoria envia a NFS-e pela base do XML). A projeção o tira da base do IBS
+     * e da CBS de 2026 a 2032, como a calculadora oficial faz com o vISSQN nos serviços.
+     */
+    public BigDecimal valorIss;
     /** Chave do documento (XML; C100 do SPED): evita contar a mesma nota duas vezes nas vendas por NCM. */
     public String chave;
     /**

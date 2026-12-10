@@ -36,7 +36,8 @@ nome, CNPJ ou dado de cliente.
 
 ## Testes
 
-- JUnit: `mvnw package` em `hub-fiscal/` (JDK 25).
+- JUnit: `mvnw package` em `hub-fiscal/` (JDK 25). Usar sempre `clean package`: a extensão Java do VS Code grava classes
+  (às vezes quebradas) em `target/classes`, e o build incremental as reaproveita, escondendo erro de compilação.
 - Suíte do Windows: `testes\executar-testes.ps1`. Usa a porta 8091 e precisa das calculadoras no ar. Para regravar as
   referências, usar `-GravarReferencia`, só depois de conferir as diferenças.
 - Os `.ps1` precisam ser UTF-8 **com BOM**. Os `.sh` usam LF.
@@ -47,6 +48,14 @@ nome, CNPJ ou dado de cliente.
   - só entram as saídas da empresa escolhida;
   - nos anexos de descrição específica da LC 214/2025 (IV, V, VI, IX, X, XII, XIII), o benefício só vira sugestão se o
     CNAE principal da empresa combinar (`classificacao/PerfilAtividade`). Senão a sugestão é 000001 e o status é Revisar.
+- **Cenário de CBS** (`hub.cenario-cbs` no `application.yml`, única fonte): 10,5%, rótulo "Cenário CBS" (antes 11,3%,
+  "Cenário TCU"); em 2027 e 2028, 10,4%. O id interno do cenário na projeção continua "TCU".
+- **Classificação na projeção** (`ProjecaoService.classificacao`):
+  - ordem: a cClassTrib da própria nota; sem ela, a predominante nas demais notas do mesmo NCM (mesmo NCM, mesmo
+    tratamento); sem nenhuma, a sugestão pelo NCM; senão 000001;
+  - nas saídas, a sugestão nunca é alíquota zero nem benefício condicional, e os anexos de descrição específica seguem a
+    mesma regra do CNAE da classificação (`PerfilAtividade`); empresa sem cadastro = sem CNAE = sem esses benefícios;
+  - o estudo mostra as vendas por classificação aplicada e os "Benefícios a confirmar" (tela, PDF e Excel).
 - **"Aceita – NCM compatível"**: a calculadora oficial confere só o NCM, não a descrição do produto.
 - **Planilha do ERP**: as colunas seguem a ordem pedida pelo usuário (ver `ParametrizacaoExcel`).
 - **ZIP**: os nomes em CP850 (ZIP feito pelo Windows) são aceitos (`ImportacaoService.abrirZip`).
@@ -65,6 +74,14 @@ nome, CNPJ ou dado de cliente.
   - no cumulativo, a carga atual é o destacado nas vendas menos 0,65% e 3% da base das devoluções;
   - no não cumulativo, o campo fica vazio e o destacado aparece só como referência, porque não desconta os créditos;
   - o ICMS nunca vem da nota: só da EFD ICMS/IPI ou digitado.
+
+- **NFS-e** (`XmlFiscalParser`):
+  - lê o padrão nacional e o municipal ABRASF (v1 e v2). Um arquivo pode trazer várias notas (`Leitura.documentos`);
+  - cancelam: no ABRASF, `NfseCancelamento` no CompNfse; no nacional, os eventos 101101, 105102, 105104 e 305101 (no
+    mesmo arquivo ou separado). A solicitação de análise (101103) não cancela;
+  - o ISS fica em `ItemFiscal.valorIss`, fora dos componentes, para a auditoria não mudar. Na projeção sai da base
+    até 2032;
+  - no PIS/Cofins pelas notas (cumulativo), o serviço entra com 0,65% e 3% do valor, porque a NFS-e não destaca.
 
 ## Em aberto
 

@@ -30,7 +30,9 @@ def cbs_itens(r):
     return [Decimal(o["tribCalc"]["IBSCBS"]["gIBSCBS"]["gCBS"]["vCBS"]) for o in r["objetos"]]
 
 
-print("==> 1. Reescala do cenário (hub, 2026) x calculadora oficial com CBS nominal 11,3% (2027)")
+st, cfg = h.json("GET", "/hub/cenario-cbs")
+ALIQ = Decimal(str(cfg["aliquota"])) if st == 200 and isinstance(cfg, dict) and cfg.get("aliquota") else Decimal("10.5")
+print(f"==> 1. Reescala do cenário (hub, 2026) x calculadora oficial com CBS nominal {ALIQ}% (2027)")
 bases = ["5.00", "15.00", "25.00", "0.50", "0.05", "0.01", "1.00", "3.33", "45.00", "100.00", "123.45", "999.99",
          "1500.00", "65.00", "85.00", "105.00", "2500.00", "0.99", "12345.67", "1000000.00", "99999999.99"]
 diverg, desempate = [], []
@@ -43,13 +45,13 @@ for cclass, cst, ncm in (("000001", "000", "73181500"), ("200030", "200", "30049
     ok(f"reescala {cclass} responde 200", st == 200, cen)
     if st != 200:
         continue
-    itens27 = [dict(x, aliquotasNominais={"cbs": 11.3, "ibsEstadual": 0.1, "ibsMunicipal": 0}) for x in itens26]
+    itens27 = [dict(x, aliquotasNominais={"cbs": float(ALIQ), "ibsEstadual": 0.1, "ibsMunicipal": 0}) for x in itens26]
     st, of27 = calc("2027-06-01", itens27)
     ok(f"calculadora 2027 nominal {cclass}", st == 200, of27)
     if st != 200:
         continue
     a, b = cbs_itens(cen), cbs_itens(of27)
-    red = Decimal(of27["objetos"][0]["tribCalc"]["IBSCBS"]["gIBSCBS"]["gCBS"].get("gRed", {}).get("pAliqEfet", "11.3"))
+    red = Decimal(of27["objetos"][0]["tribCalc"]["IBSCBS"]["gIBSCBS"]["gCBS"].get("gRed", {}).get("pAliqEfet", str(ALIQ)))
     for base, x, y in zip(bases, a, b):
         exato = Decimal(base) * red / 100
         if x != y:

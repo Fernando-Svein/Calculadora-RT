@@ -34,7 +34,7 @@ public final class AuditoriaExcel {
     }
 
     /**
-     * @param comCenario seletor CBS do topo no cenário (ex.: TCU): inclui a CBS do cenário; em "Oficial", só a oficial
+     * @param comCenario seletor CBS do topo no cenário (ex.: Cenário CBS): inclui a CBS do cenário; em "Oficial", só a oficial
      */
     public static byte[] gerar(ResultadoAuditoria r, boolean comCenario) {
         Map<String, Object> cenarioCbs = comCenario ? r.cenarioCbs : null;

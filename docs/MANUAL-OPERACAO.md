@@ -304,7 +304,7 @@ No computador de desenvolvimento (Windows, branch `main`):
 | `arquivo-logo` | `../dados/logo.png` | logo do escritório |
 | `consulta-cnpj-url` | BrasilAPI, minhareceita.org | serviços de consulta de CNPJ, em ordem (vírgula); `desativada` desliga |
 | `atualizacao-manual` | `auto` | botão "Atualizar agora"; `desativada` esconde |
-| `cenario-cbs.aliquota` / `rotulo` | `11.3` / `Cenário TCU` | cenário de CBS de todo o hub (seletor do topo); em 2027 e 2028 o hub desconta 0,1 ponto (ADCT, art. 127: 11,2%); apagar `aliquota` tira o seletor |
+| `cenario-cbs.aliquota` / `rotulo` | `10.5` / `Cenário CBS` | cenário de CBS de todo o hub (seletor do topo); em 2027 e 2028 o hub desconta 0,1 ponto (ADCT, art. 127: 10,4%); apagar `aliquota` tira o seletor |
 | `cenario-cbs.nominal-oficial` | `8.8` | CBS de 2027 em diante com o seletor em "Oficial" (a base oficial não publica alíquota para esses anos) |
 | `paralelismo` | 8 | chamadas simultâneas às calculadoras nos lotes |
 | `retencao-resultados-minutos` | 240 | quanto tempo um resultado de lote fica disponível para download |
@@ -392,6 +392,9 @@ Depois de alterar: `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh reiniciar`.
 | Projeção (cálculo) | UF não validada (a calculadora recusava os itens) | sigla de uma das 27 UFs e coerente com o município | auditoria de 30/11 |
 | Seletor CBS no celular | texto cortado ("Oficial (calculador…") | texto curto até 900 px ("Oficial", "TCU 11,3%") | auditoria de telas |
 | Cenário TCU 2027/2028 | CBS de 11,3% em 2027 e 2028, sem a redução de 0,1 ponto do ADCT, art. 127 | 11,2% nesses anos (decisão do escritório, 30/11) em todas as telas e na projeção | `ProjecaoRegrasTest`, telas |
+| Alíquota do cenário de CBS (10/12) | 11,3% ("Cenário TCU"); 11,2% em 2027 e 2028 | 10,5% ("Cenário CBS"); 10,4% em 2027 e 2028; só `hub.cenario-cbs` mudou, a calculadora oficial não | suítes Funcional e Simulador, `ProjecaoRegrasTest`, `precisao.py` |
+| Pedágio no cenário de CBS (10/12) | parte do trecho tirada da alíquota efetiva de 4 casas e cada trecho arredondado sozinho: até 2 centavos de diferença | mesma regra da calculadora oficial: km do trecho ÷ km total e centavos pelo maior resto (trechos somam base × alíquota) | `PedagioCenarioTest`; 98 trechos conferidos com a oficial |
+| NFS-e na projeção (10/12) | NFS-e municipal (ABRASF) não lida; NFS-e nacional cancelada por evento no mesmo arquivo contada; ISS dentro da base; serviço sem PIS/Cofins na carga atual (cumulativo pelas notas) | lê ABRASF v1/v2 (várias notas por arquivo, cancelada/substituída fora); eventos 101101, 105102, 105104 e 305101 cancelam; base = serviço − desconto − ISS (até 2032); no cumulativo, 0,65% e 3% do serviço | `NfseProjecaoTest`; lote real de 67 NFS-e conferido nota a nota |
 
 Rodadas anteriores (24–25/11): auditoria de segurança (CSP, proxy com caminho canônico, calculadoras só em
 127.0.0.1, sessão/CSRF), rótulos em linguagem de contador, acessibilidade (rótulos ligados aos campos).
@@ -425,7 +428,7 @@ Destaques de uso:
 - **Simuladores:** seletor "Empresa da simulação"; relatório PDF e Excel; o Simulador Regime Regular importa XML/SPED
   (cClassTrib ausente vira sugestão marcada em amarelo).
 - **Lotes (classificação e auditoria):** planilha Excel; quadro e aba **Vendas por NCM** (seção 11); auditor com CBS a
-  0,9% e no cenário TCU lado a lado.
+  0,9% e no cenário de CBS lado a lado.
 - **Situação do sistema:** datas da base, botão "Atualizar agora".
 - **Classificação × atividade da empresa (02/12):** nos anexos que descrevem um produto específico (IV e XII
   dispositivos médicos, V e XIII acessibilidade, VI nutrição enteral, IX insumos agropecuários, X produções culturais)
@@ -484,7 +487,7 @@ versões novas das bibliotecas e das ações. Para receber os alertas de seguran
 | Referência | 36 | respostas comparadas com `testes\referencia` (lotes JSON e Excel, consultas, proxy) |
 | Funcional | 59 | arquivos inválidos, limites, botão "Atualizar agora", regressões do QA |
 | Empresas | 44 | empresas encontradas na importação, cadastro, edição, exclusão, permissões, PDF |
-| Simulador | 36 | importação no simulador, consulta de CNPJ (principal/reserva/erros), auditor 0,9% × 11,3%, vendas por NCM |
+| Simulador | 36 | importação no simulador, consulta de CNPJ (principal/reserva/erros), auditor 0,9% × 10,5%, vendas por NCM |
 | Segurança | 50 | permissões, CSRF, sessões, cabeçalhos, logo, força bruta (roda por último) |
 
 Mudança intencional nas respostas: conferir as diferenças e aprovar com

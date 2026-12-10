@@ -234,8 +234,8 @@ public class ImportacaoProjecao {
         }
         if (XmlFiscalParser.pareceXml(c)) {
             XmlFiscalParser.Leitura x = XmlFiscalParser.interpretar(nome, c);
-            if (x.documento() != null) {
-                l.documentos.add(x.documento());
+            if (!x.documentos().isEmpty()) {
+                l.documentos.addAll(x.documentos());
             } else {
                 if (x.chaveCancelada() != null) {
                     l.canceladas.add(x.chaveCancelada());
@@ -268,6 +268,7 @@ public class ImportacaoProjecao {
         // 1) XMLs (uma vez por chave; canceladas por evento ficam fora)
         Set<String> chavesXml = new HashSet<>();
         boolean temNfse = false;
+        int nfseCanceladas = 0;
         for (DocumentoFiscal doc : l.documentos) {
             if (doc.chave != null && !chavesXml.add(doc.chave)) {
                 d.documentosDuplicados++;
@@ -275,7 +276,9 @@ public class ImportacaoProjecao {
                 continue;
             }
             if (doc.situacao != null || doc.chave != null && l.canceladas.contains(doc.chave)) {
-                d.arquivos.put(doc.arquivo, "Nota cancelada ou não autorizada – fora da projeção");
+                nfseCanceladas += doc.modelo != null && doc.modelo == 91 ? 1 : 0;
+                d.arquivos.put(doc.arquivo, doc.origem + " nº " + doc.numero + " – "
+                        + (doc.situacao != null ? doc.situacao : "cancelada por evento") + " – fora da projeção");
                 continue;
             }
             Boolean propria = papel(doc, empresa);
@@ -297,6 +300,10 @@ public class ImportacaoProjecao {
                     somarPisCofinsNotas(d, lanc, n.tipo(), estab, it.aliquotaPis);
                 }
             }
+        }
+
+        if (nfseCanceladas > 0) {
+            d.avisos.add(nfseCanceladas + " NFS-e cancelada(s) ou substituída(s) ficaram fora da projeção (veja a lista de arquivos).");
         }
 
         // 2) SPEDs e escriturações contábeis
@@ -399,6 +406,15 @@ public class ImportacaoProjecao {
             d.avisos.add("Município da empresa não identificado: escolha-o na tela antes de calcular.");
         }
         avisoPisCofinsNotas(d);
+        int saidas = d.estabelecimentos.values().stream().mapToInt(e -> e.notasEmitidas).sum();
+        int entradas = d.estabelecimentos.values().stream().mapToInt(e -> e.notasRecebidas).sum();
+        if (d.documentosXml > 0 && saidas == 0) {
+            d.avisos.add("Nenhum XML de saída da empresa: ela foi identificada pela destinatária das notas de entrada. Confira o CNPJ "
+                    + "acima e envie os XMLs de saída (ou a EFD ICMS/IPI) para projetar as vendas.");
+        } else if (d.documentosXml > 0 && entradas == 0 && d.grupos.keySet().stream().noneMatch(g -> g.tipo() == Tipo.COMPRA)) {
+            d.avisos.add("Nenhum XML de entrada (notas de compra recebidas pela empresa): sem eles, o crédito das compras não é "
+                    + "estimado. Envie as notas de entrada do mesmo período, soltas ou em ZIP/RAR, junto com as de saída.");
+        }
         return d;
     }
 
@@ -410,7 +426,8 @@ public class ImportacaoProjecao {
         }
         if (d.pisCofinsDasNotas()) {
             d.avisos.add("PIS e Cofins de " + semEfd + " mês(es) sem a EFD Contribuições: preenchidos com o destacado nas notas emitidas "
-                    + "(vendas − devoluções). As notas indicam o regime cumulativo (PIS 0,65% e Cofins 3%), sem crédito nas compras. "
+                    + "(vendas − devoluções; nos serviços das NFS-e, que não destacam, 0,65% e 3% do valor). As notas indicam o regime "
+                    + "cumulativo (PIS 0,65% e Cofins 3%), sem crédito nas compras. "
                     + "Receitas sem nota, retenções e ajustes não entram: confira com as guias (DARF).");
         } else if ("1".equals(d.incidencia != null ? d.incidencia : d.incidenciaPelasNotas())) {
             d.avisos.add("PIS e Cofins sem a EFD Contribuições: as notas indicam o regime não cumulativo (PIS 1,65% e Cofins 7,6%), em "
@@ -444,16 +461,38 @@ public class ImportacaoProjecao {
             throw new ErroNegocio(sb.substring(0, sb.length() - 2) + ".");
         }
         if (raizes.isEmpty()) {
-            for (DocumentoFiscal d : l.documentos) {
-                for (String c : new String[] { d.emitenteCnpj, d.destinatarioCnpj }) {
-                    if (c != null && c.length() == 14) {
-                        raizes.merge(raiz(c), 1, Integer::sum);
-                        completo.putIfAbsent(raiz(c), c);
+            return empresaPelasNotas(l.documentos, completo);
+        }
+        return raizes.entrySet().stream().max(Map.Entry.comparingByValue()).map(e -> completo.get(e.getKey())).orElse(null);
+    }
+
+    /**
+     * Sem escrituração, a empresa do estudo sai das notas de saída: é quem emitiu e aparece em mais notas (ela está em
+     * todas: como emitente nas saídas e como destinatária nas entradas). Um fornecedor emite só as notas dele e não ganha
+     * da empresa, mesmo enviando mais notas que ela. Só com notas de entrada (nenhuma saída), a destinatária delas.
+     */
+    static String empresaPelasNotas(List<DocumentoFiscal> documentos, Map<String, String> completo) {
+        Map<String, Integer> presenca = new HashMap<>();
+        Map<String, Integer> emitidas = new HashMap<>();
+        for (DocumentoFiscal d : documentos) {
+            java.util.Set<String> naNota = new HashSet<>();
+            for (String c : new String[] { d.emitenteCnpj, d.destinatarioCnpj }) {
+                if (c != null && c.length() == 14) {
+                    naNota.add(raiz(c));
+                    if (!completo.containsKey(raiz(c)) || c.equals(d.emitenteCnpj)) {
+                        completo.put(raiz(c), c); // de preferência o CNPJ de quem emitiu (o estabelecimento da saída)
                     }
                 }
             }
+            naNota.forEach(r -> presenca.merge(r, 1, Integer::sum));
+            if (d.emitenteCnpj != null && d.emitenteCnpj.length() == 14) {
+                emitidas.merge(raiz(d.emitenteCnpj), 1, Integer::sum);
+            }
         }
-        return raizes.entrySet().stream().max(Map.Entry.comparingByValue()).map(e -> completo.get(e.getKey())).orElse(null);
+        // a empresa está em todas as notas; no empate (um fornecedor ou um cliente só), quem tem mais notas de saída
+        return presenca.entrySet().stream()
+                .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(e -> emitidas.getOrDefault(e.getKey(), 0)))
+                .map(e -> completo.get(e.getKey())).orElse(null);
     }
 
     /** Registro 0000 (primeira linha) de SPED, ECD ou ECF; null se não houver CNPJ. */
@@ -689,12 +728,15 @@ public class ImportacaoProjecao {
         boolean entrada = nfse ? !propria : propria ? Integer.valueOf(0).equals(doc.tipoNota) : true;
         Map<String, BigDecimal> c = new LinkedHashMap<>(it.componentes);
         if (c.isEmpty()) {
-            // NFS-e: valor do serviço e desconto incondicional
+            // NFS-e: valor do serviço, desconto incondicional e ISS (sai da base do IBS e da CBS até 2032)
             if (it.valor != null) {
                 c.put("vProd", it.valor);
             }
             if (it.desconto != null && it.desconto.signum() != 0) {
                 c.put("vDesc", it.desconto);
+            }
+            if (nfse && it.valorIss != null && it.valorIss.signum() > 0) {
+                c.put("vISSQN", it.valorIss);
             }
         }
         boolean simples = !propria && ("1".equals(doc.emitenteCrt) || "2".equals(doc.emitenteCrt) || "4".equals(doc.emitenteCrt)
@@ -737,7 +779,13 @@ public class ImportacaoProjecao {
         BigDecimal pis = BigDecimal.ZERO;
         BigDecimal cofins = BigDecimal.ZERO;
         BigDecimal baseDev = BigDecimal.ZERO;
-        if (sinal > 0) {
+        BigDecimal baseServ = BigDecimal.ZERO;
+        if (sinal > 0 && l.modelo() != null && l.modelo() == 91) {
+            // NFS-e não destaca PIS/Cofins: a receita do serviço entra no cumulativo pelas alíquotas (0,65% e 3%)
+            DadosProjecao.Soma s = new DadosProjecao.Soma();
+            s.componentes.putAll(l.componentes());
+            baseServ = s.valorOperacao();
+        } else if (sinal > 0) {
             pis = l.componentes().getOrDefault("vPIS", BigDecimal.ZERO);
             cofins = l.componentes().getOrDefault("vCOFINS", BigDecimal.ZERO);
             if (aliquota != null) {
@@ -748,7 +796,7 @@ public class ImportacaoProjecao {
             s.componentes.putAll(l.componentes());
             baseDev = s.valorOperacao().subtract(l.componentes().getOrDefault("vICMS", BigDecimal.ZERO));
         }
-        if (pis.signum() == 0 && cofins.signum() == 0 && baseDev.signum() == 0) {
+        if (pis.signum() == 0 && cofins.signum() == 0 && baseDev.signum() == 0 && baseServ.signum() == 0) {
             return;
         }
         List<DadosProjecao.PisCofinsNotas> destinos = new ArrayList<>();
@@ -761,6 +809,7 @@ public class ImportacaoProjecao {
             x.pis = x.pis.add(pis);
             x.cofins = x.cofins.add(cofins);
             x.baseDevolucoes = x.baseDevolucoes.add(baseDev);
+            x.baseServicos = x.baseServicos.add(baseServ);
         }
     }
 

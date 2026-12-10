@@ -26,13 +26,14 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject;
 
 import br.com.escritorio.hubfiscal.empresa.EmpresaService;
+import br.com.escritorio.hubfiscal.projecao.ClassificadorOperacao;
 import br.com.escritorio.hubfiscal.projecao.ResultadoProjecao;
 import br.com.escritorio.hubfiscal.projecao.ResultadoProjecao.Cenario;
 import br.com.escritorio.hubfiscal.projecao.ResultadoProjecao.Mes;
 
 /**
  * Estudo tributário em PDF no formato de apresentação (páginas 16:9, uma seção por página): capa, crédito do estoque,
- * o que muda, tributos atuais × cenário, compras e créditos, conciliação, despesas, créditos por mês, CBS mês a mês,
+ * o que muda, tributos atuais × cenário, vendas de mercadorias × serviços (se houver serviço), compras e créditos, conciliação, despesas, créditos por mês, CBS mês a mês,
  * comparativo final, itens recusados e premissas. Os números são os do {@link ResultadoProjecao} (IBS/CBS calculados
  * pela calculadora oficial). Fontes padrão do PDF (Helvetica, WinAnsi): símbolos fora dela viram equivalentes simples.
  */
@@ -50,6 +51,7 @@ public final class EstudoPdf {
     private static final float[] BRANCO = { 1, 1, 1 };
     private static final float[] VERDE = { 0.14f, 0.44f, 0.25f };
     private static final Locale BR = Locale.forLanguageTag("pt-BR");
+    private static final String SERVICOS = ClassificadorOperacao.Categoria.SERVICO.rotulo();
 
     private final PDFont normal = new PDType1Font(Standard14Fonts.FontName.HELVETICA);
     private final PDFont negrito = new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
@@ -98,6 +100,9 @@ public final class EstudoPdf {
             }
             oQueMuda();
             tributosAtuais();
+            if (c.porCategoria.stream().anyMatch(x -> x.natureza().startsWith("Vendas") && SERVICOS.equals(x.categoria()))) {
+                vendasPorTipo();
+            }
             if (!c.classificacoesVendas.isEmpty()) {
                 classificacoes();
             }
@@ -234,6 +239,55 @@ public final class EstudoPdf {
         l.add(List.of("Total", moeda(t.baseVendas), moeda(t.pis.add(t.cofins)), moeda(t.getCbsBruta()), moeda(t.getIbsBruto())));
         tabela(new String[] { "Mês", "Base das vendas (calculadora)", "PIS + Cofins", "CBS bruta " + aliquotaCbs(), "IBS bruto " + aliquotaIbs() },
                 new float[] { 1.2f, 1.6f, 1.2f, 1.2f, 1.2f }, l, true);
+    }
+
+    /** Vendas separadas em mercadorias e serviços (só quando há serviço prestado: NFS-e ou serviço do SPED). */
+    private void vendasPorTipo() throws IOException {
+        nova("Vendas: mercadorias e serviços", "Débito de CBS e IBS de cada tipo de venda | calculadora oficial");
+        BigDecimal baseMerc = BigDecimal.ZERO, baseServ = BigDecimal.ZERO, cbsServ = BigDecimal.ZERO;
+        BigDecimal base = BigDecimal.ZERO, cbs = BigDecimal.ZERO, ibs = BigDecimal.ZERO;
+        List<List<String>> l = new ArrayList<>();
+        // ordem: mercadorias (e demais vendas), serviços, devoluções
+        List<ResultadoProjecao.Linha> ordem = new ArrayList<>(c.porCategoria);
+        ordem.sort(java.util.Comparator.comparingInt(x -> x.natureza().startsWith("Devoluções de vendas") ? 2
+                : SERVICOS.equals(x.categoria()) ? 1 : 0));
+        for (ResultadoProjecao.Linha x : ordem) {
+            boolean devolucao = x.natureza().startsWith("Devoluções de vendas");
+            if (!devolucao && !x.natureza().startsWith("Vendas")) {
+                continue;
+            }
+            // devoluções reduzem o débito: entram negativas, e o total fecha com a CBS bruta
+            BigDecimal sinal = devolucao ? BigDecimal.ONE.negate() : BigDecimal.ONE;
+            BigDecimal b = x.base().multiply(sinal), cb = x.cbs().multiply(sinal), ib = x.ibs().multiply(sinal);
+            String tipo = devolucao ? "Devoluções de vendas" : x.categoria().isEmpty() ? "Vendas" : x.categoria();
+            l.add(List.of(tipo, moeda(b), moeda(cb), moeda(ib)));
+            base = base.add(b);
+            cbs = cbs.add(cb);
+            ibs = ibs.add(ib);
+            if (!devolucao && SERVICOS.equals(x.categoria())) {
+                baseServ = baseServ.add(x.base());
+                cbsServ = cbsServ.add(x.cbs());
+            } else if (!devolucao) {
+                baseMerc = baseMerc.add(x.base());
+            }
+        }
+        l.add(List.of("Total", moeda(base), moeda(cbs), moeda(ibs)));
+        BigDecimal vendas = baseMerc.add(baseServ);
+        String parte = vendas.signum() == 0 ? null
+                : baseServ.multiply(BigDecimal.valueOf(100)).divide(vendas, 1, RoundingMode.HALF_EVEN).toPlainString().replace('.', ',')
+                        + "% das vendas";
+        kpis(List.of(new String[] { "Base das mercadorias", moeda(baseMerc), null },
+                new String[] { "Base dos serviços", moeda(baseServ), parte },
+                new String[] { "CBS dos serviços", moeda(cbsServ), "alíquota " + aliquotaCbs() + ", com as reduções" }), 2);
+        tabela(new String[] { "Tipo de venda", "Base", "CBS", "IBS" }, new float[] { 2.2f, 1, 1, 1 }, l, true);
+        nota("Serviços: NFS-e emitidas (padrão nacional e municipal) e serviços da EFD Contribuições. Base = valor do serviço − "
+                + "desconto incondicionado − ISS (até 2032 o ISS sai da base do IBS e da CBS); NFS-e canceladas ou substituídas não "
+                + "entram. O ISS não entra na comparação: fica igual até 2028 e cai de 2029 a 2032.");
+        if ("2".equals(r.empresa.get("incidencia")) || "2".equals(r.empresa.get("incidenciaNotas"))) {
+            nota("Hoje os serviços pagam PIS (0,65%) e Cofins (3%) cumulativos sobre o valor, já somados no PIS + Cofins atual "
+                    + "deste estudo.");
+        }
+        nota("A redução de alíquota de cada serviço (cClassTrib) aparece em \"Vendas por classificação aplicada\".");
     }
 
     private void compras() throws IOException {

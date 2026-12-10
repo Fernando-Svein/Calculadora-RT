@@ -399,8 +399,38 @@
     return e.rotulo || `${e.matriz ? 'Matriz' : 'Filial'} ${fmt.cnpj(e.cnpj)}`;
   }
 
+  /**
+   * Vendas separadas em mercadorias e serviços, como no PDF: só quando há serviço prestado (NFS-e ou serviço do SPED).
+   * As devoluções entram negativas, e o total fecha com a CBS bruta.
+   */
+  function vendasPorTipo(c) {
+    const cat = c.porCategoria || [];
+    const ehServico = (l) => l.natureza.startsWith('Vendas') && l.categoria === 'Serviços';
+    if (!cat.some(ehServico)) return null;
+    const linhas = [];
+    const total = { tipo: 'Total', base: 0, cbs: 0, ibs: 0, total: true };
+    let servicos = 0;
+    let cbsServicos = 0;
+    let mercadorias = 0;
+    // ordem: mercadorias (e demais vendas), serviços, devoluções
+    const peso = (l) => (l.natureza.startsWith('Devoluções de vendas') ? 2 : ehServico(l) ? 1 : 0);
+    cat.slice().sort((a, b) => peso(a) - peso(b)).forEach((l) => {
+      const dev = l.natureza.startsWith('Devoluções de vendas');
+      if (!dev && !l.natureza.startsWith('Vendas')) return;
+      const s = dev ? -1 : 1;
+      const x = { tipo: dev ? 'Devoluções de vendas' : (l.categoria || 'Vendas'), base: s * Number(l.base), cbs: s * Number(l.cbs), ibs: s * Number(l.ibs) };
+      linhas.push(x);
+      total.base += x.base; total.cbs += x.cbs; total.ibs += x.ibs;
+      if (ehServico(l)) { servicos += Number(l.base); cbsServicos += Number(l.cbs); } else if (!dev) mercadorias += Number(l.base);
+    });
+    linhas.push(total);
+    const soma = servicos + mercadorias;
+    return { linhas, servicos, cbsServicos, parte: soma ? `${fmt.num(Math.round((servicos / soma) * 1000) / 10)}%` : null };
+  }
+
   function cenario(d, c) {
     const t = c.total;
+    const vendas = vendasPorTipo(c);
     d.innerHTML = `${(c.avisos || []).length ? `<div class="aviso"><ul>${c.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
       <div class="kpis">
         <div class="kpi"><small>CBS bruta (vendas − devoluções)</small><strong>${fmt.moeda(t.cbsBruta)}</strong></div>
@@ -410,6 +440,11 @@
         <div class="kpi"><small>${c.substituiPisCofins ? 'Carga no cenário' : 'Carga (PIS, Cofins e ICMS mantidos)'}</small><strong>${fmt.moeda(t.cargaCenario)}</strong>
           <small>atual ${fmt.moeda(t.cargaAtual)} (${variacao(t)})</small></div>
       </div>
+      ${vendas ? `<h4 class="u-m-10-0-6">Vendas: mercadorias e serviços</h4>
+        <p class="sutil u-m-0-0-12">Serviços: ${fmt.moeda(vendas.servicos)} de base${vendas.parte ? ` (${vendas.parte} das vendas)` : ''}, com
+          ${fmt.moeda(vendas.cbsServicos)} de CBS. Base do serviço = valor − desconto − ISS (até 2032 o ISS sai da base do IBS e da CBS);
+          NFS-e canceladas ou substituídas não entram. A redução de cada serviço está em "Vendas por classificação aplicada".</p>
+        <div data-vendas-tipo></div>` : ''}
       ${(c.estabelecimentos || []).length ? `<h4 class="u-m-10-0-6">Resultado por estabelecimento e consolidado</h4>
         <p class="sutil u-m-0-0-12">Cada estabelecimento com o próprio movimento (vendas, compras e devoluções), calculado com o
           município dele, e a carga atual das apurações dele (ICMS da EFD ICMS/IPI de cada um; PIS e Cofins da EFD Contribuições,
@@ -447,6 +482,15 @@
       { titulo: 'Carga no cenário', campo: 'cargaCenario', tipo: 'moeda' },
       { titulo: 'Diferença', campo: 'diferenca', tipo: 'moeda' },
     ];
+    if (vendas) {
+      comp.tabela(d.querySelector('[data-vendas-tipo]'), {
+        busca: false,
+        colunas: [{ titulo: 'Tipo de venda', campo: 'tipo', render: (l) => (l.total ? '<strong>Total</strong>' : esc(l.tipo)), ordenar: false },
+          { titulo: 'Base', campo: 'base', tipo: 'moeda', ordenar: false }, { titulo: 'CBS', campo: 'cbs', tipo: 'moeda', ordenar: false },
+          { titulo: 'IBS', campo: 'ibs', tipo: 'moeda', ordenar: false }],
+        linhas: vendas.linhas,
+      });
+    }
     const comTotal = (meses, total) => meses.concat([Object.assign({}, total, { mes: 'Total', mesOrigem: '' })]);
     comp.tabela(d.querySelector('[data-mensal]'), { busca: false, porPagina: 20, colunas: colunasMes, linhas: comTotal(c.meses, t) });
     (c.estabelecimentos || []).forEach((e, i) => {

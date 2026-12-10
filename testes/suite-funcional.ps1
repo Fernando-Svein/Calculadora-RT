@@ -40,28 +40,28 @@ Assert-Resposta $Suite 'busca com tipo inválido' (Invoke-Hub $adm 'GET' '/hub/b
 Assert-Resposta $Suite 'situação do sistema' (Invoke-Hub $adm 'GET' '/hub/status') 200 '"regimeGeral"'
 
 # ---------------------------------------------------------------- cenário de CBS (alíquota alternativa)
-# Entradas: respostas reais da calculadora oficial em 2026 (CBS de teste 0,90%). Esperado com 11,3%:
-#   item 1: 000001, base 1.000,00 → 1.000 × 11,3% = 113,00
-#   item 2: 200030, redução 60%, base 300,00 → efetiva 11,3 × 0,4 = 4,52% → 300 × 4,52% = 13,56
-#   total CBS 126,56; IBS inalterado (1,12)
+# Entradas: respostas reais da calculadora oficial em 2026 (CBS de teste 0,90%). Esperado com 10,5%:
+#   item 1: 000001, base 1.000,00 → 1.000 × 10,5% = 105,00
+#   item 2: 200030, redução 60%, base 300,00 → efetiva 10,5 × 0,4 = 4,2% → 300 × 4,2% = 12,60
+#   total CBS 117,60; IBS inalterado (1,12)
 $cfg = Get-Texto (Invoke-Hub $adm 'GET' '/hub/cenario-cbs') | ConvertFrom-Json
 Add-Resultado $Suite 'cenário de CBS configurado (hub.cenario-cbs)' ($cfg.disponivel -and $cfg.aliquota -gt 0) "resposta: $($cfg | ConvertTo-Json -Compress)"
 $oficialRg = '{"objetos":[{"nObj":1,"estadoItem":"CALCULADO","tribCalc":{"IBSCBS":{"CST":"000","cClassTrib":"000001","gIBSCBS":{"vBC":1000.00,"gIBSUF":{"pIBSUF":0.10,"vIBSUF":1.00},"gIBSMun":{"pIBSMun":0.00,"vIBSMun":0.00},"vIBS":1.00,"gCBS":{"pCBS":0.90,"vCBS":9.00}},"memoriaCalculo":{"cbs":"A base de cálculo utilizada é de R$ 1.000,00, com alíquota de 0,90%."}}}},{"nObj":2,"estadoItem":"CALCULADO","tribCalc":{"IBSCBS":{"CST":"200","cClassTrib":"200030","gIBSCBS":{"vBC":300.00,"gIBSUF":{"pIBSUF":0.10,"gRed":{"pRedAliq":60.00,"pAliqEfet":0.04},"vIBSUF":0.12},"gIBSMun":{"pIBSMun":0.00,"vIBSMun":0.00},"vIBS":0.12,"gCBS":{"pCBS":0.90,"gRed":{"pRedAliq":60.00,"pAliqEfet":0.36},"vCBS":1.08}}}}},{"nObj":3,"estadoItem":"INCONSISTENCIA_ENTRADA","erros":[{"code":"REG-011"}]}],"total":{"tribCalc":{"IBSCBSTot":{"vBCIBSCBS":1300.00,"gIBS":{"vIBS":1.12},"gCBS":{"vDif":0.00,"vDevTrib":0.00,"vCBS":10.08,"vCredPres":0.00}}}}}'
 $r = Invoke-Hub $adm 'POST' '/hub/cenario-cbs/regime-geral?data=2026-03-10' $oficialRg
 $j = Get-Texto $r | ConvertFrom-Json
 $i1 = $j.objetos[0].tribCalc.IBSCBS; $i2 = $j.objetos[1].tribCalc.IBSCBS
-Add-Resultado $Suite 'cenário: item integral → CBS 11,3% de 1.000,00 = 113,00' (($i1.gIBSCBS.gCBS.pCBS -eq 11.3) -and ($i1.gIBSCBS.gCBS.vCBS -eq 113)) "pCBS=$($i1.gIBSCBS.gCBS.pCBS) vCBS=$($i1.gIBSCBS.gCBS.vCBS)"
-Add-Resultado $Suite 'cenário: redução de 60% preservada → efetiva 4,52%, CBS 13,56' (($i2.gIBSCBS.gCBS.gRed.pAliqEfet -eq 4.52) -and ($i2.gIBSCBS.gCBS.vCBS -eq 13.56) -and ($i2.gIBSCBS.gCBS.gRed.pRedAliq -eq 60)) "efetiva=$($i2.gIBSCBS.gCBS.gRed.pAliqEfet) vCBS=$($i2.gIBSCBS.gCBS.vCBS)"
-Add-Resultado $Suite 'cenário: total da CBS = 126,56' ($j.total.tribCalc.IBSCBSTot.gCBS.vCBS -eq 126.56) "total=$($j.total.tribCalc.IBSCBSTot.gCBS.vCBS)"
+Add-Resultado $Suite 'cenário: item integral → CBS 10,5% de 1.000,00 = 105,00' (($i1.gIBSCBS.gCBS.pCBS -eq 10.5) -and ($i1.gIBSCBS.gCBS.vCBS -eq 105)) "pCBS=$($i1.gIBSCBS.gCBS.pCBS) vCBS=$($i1.gIBSCBS.gCBS.vCBS)"
+Add-Resultado $Suite 'cenário: redução de 60% preservada → efetiva 4,2%, CBS 12,60' (($i2.gIBSCBS.gCBS.gRed.pAliqEfet -eq 4.2) -and ($i2.gIBSCBS.gCBS.vCBS -eq 12.60) -and ($i2.gIBSCBS.gCBS.gRed.pRedAliq -eq 60)) "efetiva=$($i2.gIBSCBS.gCBS.gRed.pAliqEfet) vCBS=$($i2.gIBSCBS.gCBS.vCBS)"
+Add-Resultado $Suite 'cenário: total da CBS = 117,60' ($j.total.tribCalc.IBSCBSTot.gCBS.vCBS -eq 117.60) "total=$($j.total.tribCalc.IBSCBSTot.gCBS.vCBS)"
 Add-Resultado $Suite 'cenário: IBS e base não mudam' (($j.total.tribCalc.IBSCBSTot.gIBS.vIBS -eq 1.12) -and ($i2.gIBSCBS.gIBSUF.vIBSUF -eq 0.12) -and ($i1.gIBSCBS.vBC -eq 1000)) "IBS=$($j.total.tribCalc.IBSCBSTot.gIBS.vIBS)"
 Add-Resultado $Suite 'cenário: item com erro fica como veio' ($j.objetos[2].estadoItem -eq 'INCONSISTENCIA_ENTRADA' -and $j.objetos[2].erros[0].code -eq 'REG-011') ($j.objetos[2] | ConvertTo-Json -Compress -Depth 5)
-Add-Resultado $Suite 'cenário: memória de cálculo indica as duas alíquotas' ($i1.memoriaCalculo.cbs -like '*11,30%*oficial 0,90%*') $i1.memoriaCalculo.cbs
+Add-Resultado $Suite 'cenário: memória de cálculo indica as duas alíquotas' ($i1.memoriaCalculo.cbs -like '*10,50%*oficial 0,90%*') $i1.memoriaCalculo.cbs
 Add-Resultado $Suite 'cenário: resultado identificado (rótulo, alíquota oficial, itens ajustados)' ($j.cenarioCbs.aliquotaOficial -eq 0.9 -and $j.cenarioCbs.itensAjustados -eq 2 -and $j.cenarioCbs.rotulo) ($j.cenarioCbs | ConvertTo-Json -Compress)
 
-# pedágio: 200,00 em dois trechos (10 km e 5 km). Oficial 0,90% → 1,20 + 0,60. Cenário: 15,07 + 7,53 = 22,60
+# pedágio: 200,00 em dois trechos (10 km e 5 km). Oficial 0,90% → 1,20 + 0,60. Cenário: 14,00 + 7,00 = 21,00
 $oficialPed = '{"baseCalculo":200.00,"extensaoTotal":15,"total":{"cbsTotal":{"baseCalculo":"200.00","valorApurado":"1.80","valorDevido":"1.80","valorTributo":"1.80"},"ibsEstadualTotal":{"valorTributo":"0.20"}},"trechos":[{"baseCalculo":200.00,"cbs":{"aliquota":0.9,"aliquotaEfetiva":0.6000,"tributoCalculado":1.20},"extensaoTrecho":10,"ibsEstadual":{"aliquota":0.1,"aliquotaEfetiva":0.0667,"tributoCalculado":0.13},"numero":1},{"baseCalculo":200.00,"cbs":{"aliquota":0.9,"aliquotaEfetiva":0.3000,"tributoCalculado":0.60},"extensaoTrecho":5,"ibsEstadual":{"aliquota":0.1,"aliquotaEfetiva":0.0333,"tributoCalculado":0.07},"numero":2}]}'
 $p = Get-Texto (Invoke-Hub $adm 'POST' '/hub/cenario-cbs/pedagio' $oficialPed) | ConvertFrom-Json
-Add-Resultado $Suite 'cenário no pedágio: trechos 15,07 + 7,53 e total "22.60"' (($p.trechos[0].cbs.tributoCalculado -eq 15.07) -and ($p.trechos[1].cbs.tributoCalculado -eq 7.53) -and ($p.total.cbsTotal.valorTributo -eq '22.60') -and ($p.total.cbsTotal.valorDevido -eq '22.60')) "trechos=$($p.trechos[0].cbs.tributoCalculado)/$($p.trechos[1].cbs.tributoCalculado) total=$($p.total.cbsTotal.valorTributo)"
+Add-Resultado $Suite 'cenário no pedágio: trechos 14,00 + 7,00 e total "21.00"' (($p.trechos[0].cbs.tributoCalculado -eq 14) -and ($p.trechos[1].cbs.tributoCalculado -eq 7) -and ($p.total.cbsTotal.valorTributo -eq '21.00') -and ($p.total.cbsTotal.valorDevido -eq '21.00')) "trechos=$($p.trechos[0].cbs.tributoCalculado)/$($p.trechos[1].cbs.tributoCalculado) total=$($p.total.cbsTotal.valorTributo)"
 Add-Resultado $Suite 'cenário no pedágio: IBS não muda' ($p.trechos[0].ibsEstadual.tributoCalculado -eq 0.13 -and $p.total.ibsEstadualTotal.valorTributo -eq '0.20') "IBS trecho 1=$($p.trechos[0].ibsEstadual.tributoCalculado)"
 Assert-Resposta $Suite 'cenário: entrada que não é a resposta da calculadora → 400' (Invoke-Hub $adm 'POST' '/hub/cenario-cbs/regime-geral?data=2026-03-10' '[1,2]') 400
 
@@ -69,10 +69,10 @@ Assert-Resposta $Suite 'cenário: entrada que não é a resposta da calculadora 
 $real = Get-Texto (Invoke-Hub $adm 'POST' '/proxy/rg/calculadora/regime-geral' '{"id":"c","versao":"1.0.0","dhFatoGerador":"2026-03-10T10:00:00-03:00","municipio":3550308,"uf":"SP","tpDoc":55,"itens":[{"numero":1,"ncm":"73181500","cst":"000","cClassTrib":"000001","baseCalculo":250}]}')
 $e2e = Get-Texto (Invoke-Hub $adm 'POST' '/hub/cenario-cbs/regime-geral?data=2026-03-10' $real) | ConvertFrom-Json
 $g = $e2e.objetos[0].tribCalc.IBSCBS.gIBSCBS.gCBS
-# a reescala mantém o formato da calculadora (pCBS em texto, "11.30"): compara como número
-Add-Resultado $Suite 'cenário ponta a ponta: calculadora oficial (0,90%) + hub → 11,30% de 250,00 = 28,25' (([decimal]"$($g.pCBS)" -eq 11.3) -and ([decimal]"$($g.vCBS)" -eq 28.25) -and ([decimal]"$($e2e.cenarioCbs.aliquotaOficial)" -eq 0.9)) "pCBS=$($g.pCBS) vCBS=$($g.vCBS) oficial=$($e2e.cenarioCbs.aliquotaOficial)"
+# a reescala mantém o formato da calculadora (pCBS em texto, "10.50"): compara como número
+Add-Resultado $Suite 'cenário ponta a ponta: calculadora oficial (0,90%) + hub → 10,50% de 250,00 = 26,25' (([decimal]"$($g.pCBS)" -eq 10.5) -and ([decimal]"$($g.vCBS)" -eq 26.25) -and ([decimal]"$($e2e.cenarioCbs.aliquotaOficial)" -eq 0.9)) "pCBS=$($g.pCBS) vCBS=$($g.vCBS) oficial=$($e2e.cenarioCbs.aliquotaOficial)"
 
-# regressão (QA do cenário): diferimento e suspensão. Oráculo: a própria calculadora oficial com CBS 11,3%
+# regressão (QA do cenário): diferimento e suspensão. Oráculo: a própria calculadora oficial com a CBS do cenário (10,5%)
 # (aceita alíquota informada a partir de 2027). A CBS do hub em 2026 tem de bater centavo a centavo.
 foreach ($caso in @(
         @{ nome = 'diferimento 510001'; item = '"ncm":"73181500","cst":"510","cClassTrib":"510001"' },
@@ -86,18 +86,18 @@ foreach ($caso in @(
     $campos = @(@('vCBS', { param($g) $g.gCBS.vCBS }), @('vDif', { param($g) $g.gCBS.gDif.vDif }), @('pAliqEfet', { param($g) $g.gCBS.gRed.pAliqEfet }),
         @('pAliqEfetRegCBS', { param($g) $g.gTribRegular.pAliqEfetRegCBS }), @('vTribRegCBS', { param($g) $g.gTribRegular.vTribRegCBS }))
     $dif = @($campos | ? { $a = & $_[1] $hubG; $b = & $_[1] $calcG; [string]([decimal]("0$a")) -ne [string]([decimal]("0$b")) } | % { "$($_[0]): hub $(& $_[1] $hubG) × calculadora $(& $_[1] $calcG)" })
-    Add-Resultado $Suite "cenário = calculadora oficial a 11,3%: $($caso.nome)" (-not $dif -and $hubG) ($dif -join '; ')
+    Add-Resultado $Suite "cenário = calculadora oficial a $($cfg.aliquota)%: $($caso.nome)" (-not $dif -and $hubG) ($dif -join '; ')
 }
 
 # regressão: compra governamental — o grupo gTribCompraGov (CBS que seria devida) também vai para o cenário
 $opGov = '{"id":"g","versao":"1.0.0","dhFatoGerador":"2026-03-10T10:00:00-03:00","municipio":3550308,"uf":"SP","tpDoc":55,"gCompraGov":{"tpEnteGov":2},"itens":[{"numero":1,"ncm":"30049099","cst":"200","cClassTrib":"200030","baseCalculo":300}]}'
 $gov = (Get-Texto (Invoke-Hub $adm 'POST' '/hub/cenario-cbs/regime-geral?data=2026-03-10' (Get-Texto (Invoke-Hub $adm 'POST' '/proxy/rg/calculadora/observabilidade/regime-geral' $opGov))) | ConvertFrom-Json).objetos[0].tribCalc.IBSCBS.gIBSCBS.gTribCompraGov
-Add-Resultado $Suite 'cenário: compra governamental com redução de 60% → gTribCompraGov 4,52% / 13,56' ($gov.pAliqCBS -eq 4.52 -and $gov.vTribCBS -eq 13.56) "pAliqCBS=$($gov.pAliqCBS) vTribCBS=$($gov.vTribCBS)"
+Add-Resultado $Suite 'cenário: compra governamental com redução de 60% → gTribCompraGov 4,2% / 12,60' ([decimal]"$($gov.pAliqCBS)" -eq 4.2 -and [decimal]"$($gov.vTribCBS)" -eq 12.6) "pAliqCBS=$($gov.pAliqCBS) vTribCBS=$($gov.vTribCBS)"
 
-# regressão: arredondamento igual ao da calculadora oficial (HALF_EVEN): 6.465,00 × 11,3% = 730,545 → 730,54
+# regressão: arredondamento igual ao da calculadora oficial (HALF_EVEN): 6.465,00 × 10,5% = 678,825 → 678,82
 $empate = Get-Texto (Invoke-Hub $adm 'POST' '/proxy/rg/calculadora/observabilidade/regime-geral' '{"id":"e","versao":"1.0.0","dhFatoGerador":"2026-03-10T10:00:00-03:00","municipio":3550308,"uf":"SP","tpDoc":55,"itens":[{"numero":1,"ncm":"73181500","cst":"000","cClassTrib":"000001","baseCalculo":6465}]}')
 $vEmp = (Get-Texto (Invoke-Hub $adm 'POST' '/hub/cenario-cbs/regime-geral?data=2026-03-10' $empate) | ConvertFrom-Json).objetos[0].tribCalc.IBSCBS.gIBSCBS.gCBS.vCBS
-Add-Resultado $Suite 'cenário: empate de arredondamento segue a calculadora (730,545 → 730,54)' ($vEmp -eq 730.54) "vCBS=$vEmp"
+Add-Resultado $Suite 'cenário: empate de arredondamento segue a calculadora (678,825 → 678,82)' ($vEmp -eq 678.82) "vCBS=$vEmp"
 
 # ---------------------------------------------------------------- exportação e erros de requisição
 Assert-Resposta $Suite 'Excel genérico' (Invoke-Hub $adm 'POST' '/hub/excel' '{"colunas":[{"titulo":"A"}],"linhas":[["x"]]}') 200

@@ -88,10 +88,36 @@ public final class XmlFiscalParser {
     private static final java.util.Set<String> EVENTO_HOMOLOGADO = java.util.Set.of("135", "136", "155");
 
     /**
-     * Resultado da leitura de um XML: o documento fiscal, ou a chave da nota cancelada por um evento de
-     * cancelamento homologado, ou o motivo de o arquivo ter sido ignorado.
+     * Eventos que cancelam a NFS-e do padrão nacional: cancelamento (101101), cancelamento por substituição (105102),
+     * cancelamento deferido por análise fiscal (105104) e cancelamento por ofício (305101). A solicitação de análise
+     * (101103) e o indeferimento (105105) não cancelam.
      */
-    public record Leitura(DocumentoFiscal documento, String chaveCancelada, String motivo) {
+    private static final java.util.Set<String> EVENTOS_CANCELAMENTO_NFSE = java.util.Set.of("e101101", "e105102", "e105104",
+            "e305101");
+
+    /**
+     * Resultado da leitura de um XML: os documentos fiscais (a consulta de NFS-e do município traz várias notas no mesmo
+     * arquivo), ou a chave da nota cancelada por um evento de cancelamento homologado, ou o motivo de o arquivo ter sido
+     * ignorado.
+     */
+    public record Leitura(List<DocumentoFiscal> documentos, String chaveCancelada, String motivo) {
+
+        static Leitura de(DocumentoFiscal d) {
+            return new Leitura(List.of(d), null, null);
+        }
+
+        static Leitura ignorado(String motivo) {
+            return new Leitura(List.of(), null, motivo);
+        }
+
+        static Leitura cancelamento(String chave, String motivo) {
+            return new Leitura(List.of(), chave, motivo);
+        }
+
+        /** Primeiro documento do arquivo, ou null. */
+        public DocumentoFiscal documento() {
+            return documentos.isEmpty() ? null : documentos.get(0);
+        }
     }
 
     /**
@@ -113,16 +139,40 @@ public final class XmlFiscalParser {
         try {
             doc = builder().parse(new ByteArrayInputStream(conteudo));
         } catch (Exception e) {
-            return new Leitura(null, null, "XML inválido ou corrompido (" + e.getMessage() + ")");
+            return Leitura.ignorado("XML inválido ou corrompido (" + e.getMessage() + ")");
         }
         Element raiz = doc.getDocumentElement();
         Element infNFe = primeiro(raiz, "infNFe");
         if (infNFe != null) {
-            return new Leitura(lerNFe(arquivo, raiz, infNFe), null, null);
+            return Leitura.de(lerNFe(arquivo, raiz, infNFe));
         }
-        Element infNFSe = primeiro(raiz, "infNFSe");
-        if (infNFSe != null) {
-            return new Leitura(lerNFSe(arquivo, infNFSe), null, null);
+        // NFS-e do padrão nacional: uma ou várias (consulta do emissor), com os eventos de cancelamento no mesmo arquivo
+        Map<String, String> canceladasNfse = cancelamentosNfse(raiz);
+        List<Element> nacionais = todos(raiz, "infNFSe");
+        if (!nacionais.isEmpty()) {
+            List<DocumentoFiscal> docs = new ArrayList<>();
+            for (Element inf : nacionais) {
+                DocumentoFiscal d = lerNFSe(arquivo, inf);
+                String evento = d.chave == null ? null : canceladasNfse.get(d.chave);
+                if (evento != null) {
+                    d.situacao = "NFS-e cancelada (" + evento + ")";
+                }
+                docs.add(d);
+            }
+            return new Leitura(docs, null, null);
+        }
+        if (!canceladasNfse.isEmpty()) {
+            Map.Entry<String, String> c = canceladasNfse.entrySet().iterator().next();
+            return Leitura.cancelamento(c.getKey(), "Evento de cancelamento da NFS-e " + c.getKey() + " (" + c.getValue() + ")");
+        }
+        // NFS-e municipal do padrão ABRASF (versões 1 e 2): CompNfse/Nfse/InfNfse
+        List<Element> abrasf = todos(raiz, "InfNfse");
+        if (!abrasf.isEmpty()) {
+            List<DocumentoFiscal> docs = new ArrayList<>();
+            for (Element inf : abrasf) {
+                docs.add(lerNfseAbrasf(arquivo, inf, ancestral(inf, "CompNfse")));
+            }
+            return new Leitura(docs, null, null);
         }
         String nome = raiz.getLocalName();
         if (nome != null && (nome.contains("Evento") || nome.contains("evento"))) {
@@ -133,16 +183,49 @@ public final class XmlFiscalParser {
             String cStat = texto(primeiro(primeiro(raiz, "retEvento"), "infEvento"), "cStat");
             if (tipo != null && EVENTOS_CANCELAMENTO.contains(tipo) && chave != null && cStat != null
                     && EVENTO_HOMOLOGADO.contains(cStat)) {
-                return new Leitura(null, chave, "Evento de cancelamento da nota " + chave);
+                return Leitura.cancelamento(chave, "Evento de cancelamento da nota " + chave);
             }
             String descricao = tipo != null && EVENTOS_CANCELAMENTO.contains(tipo)
                     ? "Evento de cancelamento sem homologação da SEFAZ (cStat " + cStat + ")" : "Evento (" + nome + ")";
-            return new Leitura(null, null, descricao + " – ignorado");
+            return Leitura.ignorado(descricao + " – ignorado");
         }
         if (primeiro(raiz, "infCte") != null) {
-            return new Leitura(null, null, "CT-e ainda não suportado na importação");
+            return Leitura.ignorado("CT-e ainda não suportado na importação");
         }
-        return new Leitura(null, null, "Tipo de XML não reconhecido (raiz: " + nome + ")");
+        return Leitura.ignorado("Tipo de XML não reconhecido (raiz: " + nome + ")");
+    }
+
+    /**
+     * Eventos de cancelamento de NFS-e nacional processados (com dhProc) no arquivo: chave da nota → descrição. A chave
+     * vem de chNFSe ou do Id do evento ("EVT" + chave de 50 dígitos + tipo + sequência).
+     */
+    private static Map<String, String> cancelamentosNfse(Element raiz) {
+        Map<String, String> r = new java.util.LinkedHashMap<>();
+        for (Element ev : todos(raiz, "infEvento")) {
+            if (texto(ev, "dhProc") == null) {
+                continue;
+            }
+            Element tipo = null;
+            for (String t : EVENTOS_CANCELAMENTO_NFSE) {
+                tipo = primeiro(ev, t);
+                if (tipo != null) {
+                    break;
+                }
+            }
+            if (tipo == null) {
+                continue;
+            }
+            String chave = texto(ev, "chNFSe");
+            String id = ev.getAttribute("Id");
+            if (chave == null && id != null && id.startsWith("EVT") && id.length() >= 53) {
+                chave = id.substring(3, 53);
+            }
+            if (chave != null) {
+                String desc = texto(tipo, "xDesc");
+                r.putIfAbsent(chave, desc != null ? desc : "evento " + tipo.getLocalName().substring(1));
+            }
+        }
+        return r;
     }
 
     // ------------------------------------------------------------------ NF-e / NFC-e
@@ -320,6 +403,7 @@ public final class XmlFiscalParser {
         Element valores = primeiro(infDps, "valores");
         it.valor = decimal(coalesce(texto(primeiro(valores, "vServPrest"), "vServ"), texto(valores, "vServ")));
         it.desconto = decimal(texto(primeiro(valores, "vDescCondIncond"), "vDescIncond"));
+        it.valorIss = decimal(texto(filho(inf, "valores"), "vISSQN"));
         it.chave = d.chave;
         it.saida = true; // NFS-e: prestação de serviço pelo emitente
         // Classificação informada na DPS e valores calculados na NFS-e
@@ -335,7 +419,110 @@ public final class XmlFiscalParser {
         return d;
     }
 
+    // ------------------------------------------------------------------ NFS-e municipal (ABRASF)
+
+    /**
+     * NFS-e do padrão ABRASF, usado pelos municípios antes do padrão nacional. Versão 1: prestador, tomador e serviço
+     * direto no InfNfse; versão 2: dentro de DeclaracaoPrestacaoServico. A nota cancelada traz NfseCancelamento no
+     * CompNfse (e a substituta, em SubstituicaoNfse). Sem chave nacional: a chave é CNPJ do prestador + município +
+     * número.
+     */
+    private static DocumentoFiscal lerNfseAbrasf(String arquivo, Element inf, Element comp) {
+        DocumentoFiscal d = new DocumentoFiscal();
+        d.arquivo = arquivo;
+        d.modelo = 91;
+        d.origem = "NFS-e";
+        d.numero = textoProprio(filho(inf, "Numero"));
+        Element prestServ = primeiro(inf, "PrestadorServico");
+        Element prest = primeiro(inf, "Prestador");
+        if (prest == null) {
+            prest = primeiro(inf, "IdentificacaoPrestador");
+        }
+        if (prest == null) {
+            prest = prestServ;
+        }
+        d.emitenteCnpj = coalesce(texto(prest, "Cnpj"), texto(prest, "Cpf"));
+        d.emitenteNome = texto(prestServ, "RazaoSocial");
+        d.emitenteFantasia = texto(prestServ, "NomeFantasia");
+        Element endPrest = primeiro(prestServ, "Endereco");
+        d.emitenteUf = texto(endPrest, "Uf");
+        d.emitenteMunicipio = inteiro(texto(endPrest, "CodigoMunicipio"));
+        // ABRASF: 1 = optante do Simples, 2 = não optante; no padrão nacional, opSimpNac 1 = não optante, 3 = ME/EPP
+        String optante = texto(inf, "OptanteSimplesNacional");
+        d.emitenteOpSimpNac = "1".equals(optante) ? "3" : "2".equals(optante) ? "1" : null;
+        d.emitenteCrt = d.emitenteOpSimpNac == null ? null : "opSimpNac=" + d.emitenteOpSimpNac;
+        Element toma = primeiro(inf, "TomadorServico");
+        if (toma == null) {
+            toma = primeiro(inf, "Tomador");
+        }
+        if (toma != null) {
+            Element idToma = primeiro(toma, "IdentificacaoTomador");
+            d.destinatarioCnpj = coalesce(texto(idToma, "Cnpj"), texto(idToma, "Cpf"));
+            d.destinatarioNome = texto(toma, "RazaoSocial");
+        }
+        d.dataHoraEmissao = coalesce(textoProprio(filho(inf, "DataEmissao")), texto(inf, "Competencia"));
+        Element serv = primeiro(inf, "Servico");
+        String munGerador = texto(primeiro(inf, "OrgaoGerador"), "CodigoMunicipio");
+        d.municipioFatoGerador = inteiro(coalesce(texto(serv, "MunicipioIncidencia"), coalesce(texto(serv, "CodigoMunicipio"), munGerador)));
+        d.chave = "NFSe-" + d.emitenteCnpj + "-" + coalesce(munGerador, String.valueOf(d.emitenteMunicipio)) + "-" + d.numero;
+        if (comp != null && filho(comp, "NfseCancelamento") != null) {
+            String substituta = texto(comp, "NfseSubstituidora");
+            if (substituta == null) {
+                String s = texto(comp, "SubstituicaoNfse");
+                substituta = s != null && s.matches("\\d+") ? s : null;
+            }
+            d.situacao = "NFS-e cancelada" + (substituta != null ? " (substituída pela nº " + substituta + ")" : "");
+        }
+
+        ItemFiscal it = novoItem(d);
+        it.registro = "serv";
+        it.numeroItem = 1;
+        it.codigo = coalesce(texto(serv, "CodigoTributacaoMunicipio"), texto(serv, "ItemListaServico"));
+        it.descricao = texto(serv, "Discriminacao");
+        it.nbs = SpedParser.somenteDigitos(texto(serv, "CodigoNbs"));
+        Element valores = primeiro(serv, "Valores");
+        it.valor = decimal(texto(valores, "ValorServicos"));
+        it.desconto = decimal(texto(valores, "DescontoIncondicionado"));
+        it.valorIss = decimal(coalesce(texto(primeiro(inf, "ValoresNfse"), "ValorIss"), texto(valores, "ValorIss")));
+        it.chave = d.chave;
+        it.saida = true; // NFS-e: prestação de serviço pelo emitente
+        d.itens.add(it);
+        return d;
+    }
+
     // ------------------------------------------------------------------ utilitários
+
+    /** Todos os descendentes com o nome local informado, em ordem do documento. */
+    static List<Element> todos(Element pai, String nome) {
+        List<Element> r = new ArrayList<>();
+        if (pai == null) {
+            return r;
+        }
+        NodeList l = pai.getElementsByTagNameNS("*", nome);
+        for (int i = 0; i < l.getLength(); i++) {
+            r.add((Element) l.item(i));
+        }
+        return r;
+    }
+
+    /** Ancestral mais próximo com o nome local informado, ou null. */
+    private static Element ancestral(Element e, String nome) {
+        for (Node n = e.getParentNode(); n != null; n = n.getParentNode()) {
+            if (n instanceof Element p && nome.equals(p.getLocalName())) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    /** Texto do próprio elemento (não de um descendente). */
+    private static String textoProprio(Element e) {
+        if (e == null) {
+            return null;
+        }
+        String t = e.getTextContent();
+        return t == null || t.isBlank() ? null : t.trim();
+    }
 
     private static ItemFiscal novoItem(DocumentoFiscal d) {
         ItemFiscal it = new ItemFiscal();

@@ -46,9 +46,9 @@ public class DadosProjecao {
             for (Map.Entry<String, BigDecimal> e : componentes.entrySet()) {
                 switch (e.getKey()) {
                     case "vProd", "vFrete", "vSeg", "vOutro" -> b = b.add(e.getValue());
-                    case "vDesc", "vICMS", "vICMSUFDest", "vFCP", "vFCPUFDest", "vICMSMono" -> b = b.subtract(e.getValue());
+                    case "vDesc", "vICMS", "vICMSUFDest", "vFCP", "vFCPUFDest", "vICMSMono", "vISSQN" -> b = b.subtract(e.getValue());
                     default -> {
-                        // PIS/Cofins, II, IS e ISS: a calculadora oficial decide pela vigência
+                        // PIS/Cofins, II e IS: a calculadora oficial decide pela vigência
                     }
                 }
             }
@@ -130,15 +130,19 @@ public class DadosProjecao {
          * cliente do Simples, por exemplo, emite zerado): o estorno é estimado com as alíquotas do regime cumulativo.
          */
         public BigDecimal baseDevolucoes = BigDecimal.ZERO;
+        /** Valor dos serviços das NFS-e emitidas: a NFS-e não destaca PIS/Cofins, que é estimado pelas alíquotas. */
+        public BigDecimal baseServicos = BigDecimal.ZERO;
 
-        /** PIS a recolher estimado no regime cumulativo: vendas − 0,65% das devoluções. */
+        /** PIS a recolher estimado no regime cumulativo: vendas + 0,65% dos serviços − 0,65% das devoluções. */
         public BigDecimal pisCumulativo() {
-            return pis.subtract(baseDevolucoes.multiply(new BigDecimal("0.0065"))).setScale(2, java.math.RoundingMode.HALF_EVEN);
+            return pis.add(baseServicos.subtract(baseDevolucoes).multiply(new BigDecimal("0.0065")))
+                    .setScale(2, java.math.RoundingMode.HALF_EVEN);
         }
 
-        /** Cofins a recolher estimada no regime cumulativo: vendas − 3% das devoluções. */
+        /** Cofins a recolher estimada no regime cumulativo: vendas + 3% dos serviços − 3% das devoluções. */
         public BigDecimal cofinsCumulativo() {
-            return cofins.subtract(baseDevolucoes.multiply(new BigDecimal("0.03"))).setScale(2, java.math.RoundingMode.HALF_EVEN);
+            return cofins.add(baseServicos.subtract(baseDevolucoes).multiply(new BigDecimal("0.03")))
+                    .setScale(2, java.math.RoundingMode.HALF_EVEN);
         }
     }
 

@@ -1,7 +1,7 @@
 ﻿<#
   Suíte do simulador e do auditor: importação de XML/SPED no Simulador do Regime Regular (com cClassTrib
   sugerido quando o documento não traz), consulta de CNPJ (API simulada por testes\mock-cnpj.ps1) e auditoria
-  com a CBS calculada lado a lado na alíquota oficial (0,9% em 2026) e no cenário TCU (11,3%).
+  com a CBS calculada lado a lado na alíquota oficial (0,9% em 2026) e no cenário de CBS (10,5%).
 #>
 $Suite = 'Simulador'
 $adm = Enter-Hub $UsuarioAdmin $SenhaAdmin
@@ -74,19 +74,19 @@ $antesSim = @((Get-Texto (Invoke-Hub $adm 'GET' '/hub/empresas') | ConvertFrom-J
 $j = Get-Json (Send-Arquivos $adm '/hub/simulador/importar' @((Join-Path $Dados 'nfe-auditoria-cenario.xml')))
 $depoisSim = @((Get-Texto (Invoke-Hub $adm 'GET' '/hub/empresas') | ConvertFrom-Json) | ForEach-Object { $_ }).Count
 Add-Resultado $Suite 'importar no simulador: devolve as empresas encontradas sem cadastrar' ($j.empresasEncontradas -and $antesSim -eq $depoisSim) "token=$($j.empresasEncontradas), antes=$antesSim, depois=$depoisSim"
-# ---------------------------------------------------------------- auditor: CBS com 0,9% (oficial) e 11,3% (cenário TCU)
+# ---------------------------------------------------------------- auditor: CBS com 0,9% (oficial) e 10,5% (cenário de CBS)
 $r = Send-Arquivos $adm '/hub/lote/auditoria' @((Join-Path $Dados 'nfe-auditoria-cenario.xml'))
 $a = Get-Json $r
 $l = @{}; $a.linhas | ForEach-Object { $l[[int]$_.nItem] = $_ }
-Add-Resultado $Suite 'auditor: cenário informado na resposta (Cenário TCU, 11,3%)' ($a.cenarioCbs.rotulo -eq 'Cenário TCU' -and $a.cenarioCbs.aliquota -eq 11.3) ($a.cenarioCbs | ConvertTo-Json -Compress)
-Add-Resultado $Suite 'auditor: R$ 1.000 → CBS 9,00 (0,9%) e 113,00 (11,3%), status pela oficial' ($l[1].calcVCBS -eq 9 -and $l[1].calcPCBS -eq 0.9 -and $l[1].cenVCBS -eq 113 -and $l[1].cenPCBS -eq 11.3 -and $l[1].status -eq 'OK') ($l[1] | Select-Object status, calcPCBS, calcVCBS, cenPCBS, cenVCBS | ConvertTo-Json -Compress)
-Add-Resultado $Suite 'auditor: redução de 60% (R$ 300) → 1,08 e 13,56' ($l[2].calcVCBS -eq 1.08 -and $l[2].cenVCBS -eq 13.56 -and $l[2].status -eq 'OK') ($l[2] | Select-Object status, calcVCBS, cenVCBS, mensagens | ConvertTo-Json -Compress)
-Add-Resultado $Suite 'auditor: empate de arredondamento (R$ 6.465) → 58,18 e 730,54 (meio para o par)' ($l[3].calcVCBS -eq 58.18 -and $l[3].cenVCBS -eq 730.54) ($l[3] | Select-Object calcVCBS, cenVCBS | ConvertTo-Json -Compress)
-Add-Resultado $Suite 'auditor: totais lado a lado (68,26 oficial × 857,10 cenário) e IBS igual' ($a.totais.calcVCBS -eq 68.26 -and $a.totais.cenVCBS -eq 857.10 -and $a.totais.calcVIBS -eq $a.totais.xmlVIBS) ($a.totais | ConvertTo-Json -Compress)
+Add-Resultado $Suite 'auditor: cenário informado na resposta (Cenário CBS, 10,5%)' ($a.cenarioCbs.rotulo -eq 'Cenário CBS' -and $a.cenarioCbs.aliquota -eq 10.5) ($a.cenarioCbs | ConvertTo-Json -Compress)
+Add-Resultado $Suite 'auditor: R$ 1.000 → CBS 9,00 (0,9%) e 105,00 (10,5%), status pela oficial' ($l[1].calcVCBS -eq 9 -and $l[1].calcPCBS -eq 0.9 -and $l[1].cenVCBS -eq 105 -and $l[1].cenPCBS -eq 10.5 -and $l[1].status -eq 'OK') ($l[1] | Select-Object status, calcPCBS, calcVCBS, cenPCBS, cenVCBS | ConvertTo-Json -Compress)
+Add-Resultado $Suite 'auditor: redução de 60% (R$ 300) → 1,08 e 12,60' ($l[2].calcVCBS -eq 1.08 -and $l[2].cenVCBS -eq 12.60 -and $l[2].status -eq 'OK') ($l[2] | Select-Object status, calcVCBS, cenVCBS, mensagens | ConvertTo-Json -Compress)
+Add-Resultado $Suite 'auditor: empate de arredondamento (R$ 6.465) → 58,18 e 678,82 (meio para o par)' ($l[3].calcVCBS -eq 58.18 -and $l[3].cenVCBS -eq 678.82) ($l[3] | Select-Object calcVCBS, cenVCBS | ConvertTo-Json -Compress)
+Add-Resultado $Suite 'auditor: totais lado a lado (68,26 oficial × 796,42 cenário) e IBS igual' ($a.totais.calcVCBS -eq 68.26 -and $a.totais.cenVCBS -eq 796.42 -and $a.totais.calcVIBS -eq $a.totais.xmlVIBS) ($a.totais | ConvertTo-Json -Compress)
 $x = Invoke-Hub $adm 'GET' "/hub/lote/auditoria/$($a.id)/excel"
 $tmpX = Join-Path ([IO.Path]::GetTempPath()) "auditoria-cenario-$PID.xlsx"; [IO.File]::WriteAllBytes($tmpX, $x.Content.ReadAsByteArrayAsync().Result)
 $z = [IO.Compression.ZipFile]::OpenRead($tmpX); $strings = ($z.Entries | Where-Object FullName -like 'xl/*.xml' | ForEach-Object { $sr = New-Object IO.StreamReader($_.Open()); $sr.ReadToEnd(); $sr.Dispose() }) -join "`n"; $z.Dispose(); Remove-Item $tmpX
-Add-Resultado $Suite 'auditor: planilha com as duas colunas de CBS (oficial e Cenário TCU)' ($strings -like '*Valor CBS (calculadora oficial)*' -and $strings -like '*Valor CBS (Cenário TCU)*' -and $strings -like '*CBS calculada – Cenário TCU (11,3%)*') ''
+Add-Resultado $Suite 'auditor: planilha com as duas colunas de CBS (oficial e Cenário CBS)' ($strings -like '*Valor CBS (calculadora oficial)*' -and $strings -like '*Valor CBS (Cenário CBS)*' -and $strings -like '*CBS calculada – Cenário CBS (10,5%)*') ''
 
 # ---------------------------------------------------------------- vendas por NCM (classificação e auditoria)
 $nfeCen = Join-Path $Dados 'nfe-auditoria-cenario.xml'

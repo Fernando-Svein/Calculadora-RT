@@ -44,7 +44,7 @@ import tools.jackson.databind.JsonNode;
  * componentes do item (vProd, frete, descontos, ICMS, PIS/COFINS...), para
  * conferir a própria base de cálculo.
  * <p>
- * Com o cenário de CBS configurado ({@code hub.cenario-cbs}, ex.: TCU 11,3%), a resposta (1) é reescalada
+ * Com o cenário de CBS configurado ({@code hub.cenario-cbs}, ex.: 10,5%), a resposta (1) é reescalada
  * localmente pelo {@link CenarioCbsService} e cada item traz também a CBS do cenário, lado a lado com a oficial.
  * Não há chamada extra à calculadora. O status (OK/Divergente) continua comparando o XML com a alíquota oficial.
  * <p>

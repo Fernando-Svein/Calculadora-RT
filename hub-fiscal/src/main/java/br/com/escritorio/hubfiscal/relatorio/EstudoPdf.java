@@ -399,10 +399,10 @@ public final class EstudoPdf {
             total = total.add(x.base());
         }
         l.add(List.of("Total", "", "", "", moeda(total)));
-        tabela(new String[] { "cClassTrib", "Tratamento", "Origem da classificação", "NCMs", "Base de vendas" },
+        tabela(new String[] { "cClassTrib", "Tratamento", "Origem da classificação", "NCMs/NBS", "Base de vendas" },
                 new float[] { 0.8f, 1.3f, 2.6f, 0.5f, 1.1f }, l, true);
-        nota("Ordem: a classificação da própria nota; sem ela, a que a empresa usa nas demais notas do mesmo NCM; sem nenhuma, "
-                + "a sugestão pelo NCM da tabela oficial, sem alíquota zero e só com benefício de anexo que combina com a atividade "
+        nota("Ordem: a classificação da própria nota; sem ela, a que a empresa usa nas demais notas do mesmo NCM/NBS; sem nenhuma, "
+                + "a sugestão pelo NCM/NBS da tabela oficial, sem alíquota zero e só com benefício de anexo que combina com a atividade "
                 + "da empresa" + (c.atividadeEmpresa == null ? "" : " (" + c.atividadeEmpresa + ")") + ".");
         if (!c.beneficiosNaoAplicados.isEmpty()) {
             List<List<String>> b = new ArrayList<>();
@@ -416,7 +416,7 @@ public final class EstudoPdf {
             }
             tabela(new String[] { "NCM/NBS", "Benefício na tabela", "Aplicada", "Por que ficou fora", "Base de vendas" },
                     new float[] { 0.8f, 1.3f, 0.7f, 2.9f, 1 }, b, false);
-            nota("Benefícios a confirmar: " + moeda(soma) + " de vendas de NCMs com redução ou alíquota zero na tabela oficial "
+            nota("Benefícios a confirmar: " + moeda(soma) + " de vendas de NCMs/NBS com redução ou alíquota zero na tabela oficial "
                     + "ficaram com a classificação aplicada acima. Se o benefício valer para o produto, a carga projetada fica menor."
                     + (c.beneficiosNaoAplicados.size() > 12 ? " Lista completa na planilha." : ""));
         }

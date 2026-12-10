@@ -420,11 +420,11 @@
         <div data-mensal-estab="${i}"></div></details>`).join('')}
       ${(c.classificacoesVendas || []).length ? `<h4 class="u-m-14-0-6">Vendas por classificação aplicada</h4>
         <p class="sutil u-m-0-0-12">De onde vem cada redução: a classificação da própria nota; sem ela, a que a empresa usa nas
-          demais notas do mesmo NCM; sem nenhuma, a sugestão pelo NCM, sem alíquota zero e só com benefício de anexo que combina
+          demais notas do mesmo NCM/NBS; sem nenhuma, a sugestão pelo NCM/NBS, sem alíquota zero e só com benefício de anexo que combina
           com a atividade da empresa${c.atividadeEmpresa ? ` (${esc(c.atividadeEmpresa)})` : ''}.</p>
         <div data-classes></div>` : ''}
       ${(c.beneficiosNaoAplicados || []).length ? `<h4 class="u-m-14-0-6">Benefícios a confirmar (fora do cálculo)</h4>
-        <p class="sutil u-m-0-0-12">NCMs com redução ou alíquota zero na tabela oficial que a projeção não aplicou sozinha.
+        <p class="sutil u-m-0-0-12">NCMs/NBS com redução ou alíquota zero na tabela oficial que a projeção não aplicou sozinha.
           Se o benefício valer para o produto, a carga projetada fica menor.</p>
         <div data-beneficios></div>` : ''}
       <h4 class="u-m-14-0-6">Base e tributos por categoria</h4><div data-cat></div>
@@ -478,7 +478,7 @@
         busca: false,
         colunas: [{ titulo: 'cClassTrib', campo: 'cClassTrib' }, { titulo: 'Descrição', campo: 'descricao' },
           { titulo: 'Tratamento', campo: 'tratamento' }, { titulo: 'Origem da classificação', campo: 'origem' },
-          { titulo: 'NCMs', campo: 'ncms', tipo: 'num' }, { titulo: 'Base de vendas', campo: 'base', tipo: 'moeda' }],
+          { titulo: 'NCMs/NBS', campo: 'ncms', tipo: 'num' }, { titulo: 'Base de vendas', campo: 'base', tipo: 'moeda' }],
         linhas: c.classificacoesVendas,
       });
     }

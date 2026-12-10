@@ -75,8 +75,8 @@ abre a imagem e regrava como um PNG novo, reduzido para no máximo 640 × 320 px
   produto × CFOP × classificação usada nas saídas, com a situação de cada uma — Pronto (aceito pela calculadora oficial,
   traz o CST e o cClassTrib a parametrizar), Corrigir, Decidir ou Conferir operação (CFOP de remessa, transferência ou
   bonificação com outra classificação). Só as linhas Pronto devem ir para o ERP sem análise.
-- **Auditor com cenário TCU**: a CBS de cada item aparece calculada com a alíquota oficial (0,9% em 2026) e com a do cenário
-  (11,3%), lado a lado, na tela e no Excel; o status OK/Divergente segue a alíquota oficial.
+- **Auditor com cenário de CBS**: a CBS de cada item aparece calculada com a alíquota oficial (0,9% em 2026) e com a do cenário
+  (10,5%), lado a lado, na tela e no Excel; o status OK/Divergente segue a alíquota oficial.
 - **Base das calculadoras**: o topo mostra a data da última atualização da base e a da próxima verificação diária
   (`ativar-atualizacao-automatica.bat` no Windows; timer das 03:00 no Linux). Sem agendamento, mostra "não agendada".
 
@@ -107,13 +107,13 @@ O resultado de cada verificação aparece em **Sistema → Situação do sistema
 
 **Cenário de alíquota da CBS (seletor "CBS" no topo)**
 - *Oficial*: o resultado da calculadora da Receita (em 2026, a alíquota de teste de 0,9%).
-- *Cenário* (ex.: "Cenário TCU – 11,3%"): no Simulador Regime Regular e no Pedágio, a operação é calculada pela calculadora
+- *Cenário* (ex.: "Cenário CBS – 10,5%"): no Simulador Regime Regular e no Pedágio, a operação é calculada pela calculadora
   oficial e o hub recalcula só a CBS (alíquota do cenário × (1 − redução) × base), porque a calculadora não aceita outra
   alíquota antes de 2027 (erro REG-036). De 2027 em diante a alíquota vai preenchida no campo "CBS %" e quem calcula é a
   calculadora. O resultado mostra um aviso de simulação.
 - Em **2027 e 2028** a CBS do cenário vai reduzida em 0,1 ponto percentual (ADCT, art. 127, incluído pela EC 132/2023):
-  com o TCU, 11,2% de CBS + 0,1% de IBS (0,05% estadual + 0,05% municipal). Vale no simulador, no comparador, nas
-  alíquotas de referência e no cenário da projeção; em 2026 e de 2029 em diante, a alíquota cheia (11,3%).
+  com o TCU, 10,4% de CBS + 0,1% de IBS (0,05% estadual + 0,05% municipal). Vale no simulador, no comparador, nas
+  alíquotas de referência e no cenário da projeção; em 2026 e de 2029 em diante, a alíquota cheia (10,5%).
 - O seletor é a única fonte da alíquota de CBS: nenhuma tela tem alíquota própria, e as telas abertas se recalculam ao trocar.
 - Não se aplica a: XML gerado (sempre com a alíquota legal), auditoria de notas (compara com a alíquota em vigor) e Simples
   Nacional (CBS dentro do DAS).
@@ -191,7 +191,7 @@ o hub em uso não são tocados. Exige as calculadoras no ar e o hub compilado. T
 | Referência | 36 respostas comparadas com `testes\referencia`: lotes (JSON e Excel célula a célula), consultas, repasse do proxy às calculadoras (incluindo POSTs de cálculo) e erros |
 | Funcional | arquivos inválidos (XML quebrado, XXE, vazio, binário), datas e parâmetros errados, limites |
 | Empresas | empresas encontradas na importação (o usuário confirma; consulta do CNPJ; CNPJ alfanumérico; CPF/CNPJ inválido ignorados), exclusão de várias, edição das particularidades e validações, permissões, relatório PDF e datas da base no status |
-| Simulador | importação de XML/SPED no simulador (cClassTrib do documento × sugerido), consulta de CNPJ com API simulada (`testes\mock-cnpj.ps1`: cadastro, QSA, cache, 404, 429, 502, CNPJ inválido) auditor com a CBS a 0,9% e a 11,3% lado a lado e vendas por NCM |
+| Simulador | importação de XML/SPED no simulador (cClassTrib do documento × sugerido), consulta de CNPJ com API simulada (`testes\mock-cnpj.ps1`: cadastro, QSA, cache, 404, 429, 502, CNPJ inválido) auditor com a CBS a 0,9% e a 10,5% lado a lado e vendas por NCM |
 | Segurança | permissões por ferramenta (inclusive variações do endereço), CSRF, sessões, isolamento de resultados, cabeçalhos, envio da logo (formatos, SVG, tamanho, permissão), força bruta |
 
 São 225 testes (36 + 59 + 44 + 36 + 50); a suíte de Segurança roda por último porque o teste de força bruta bloqueia novos logins. Arquivos de entrada (fictícios) ficam em `testes\dados`; `hub-fiscal\exemplos` traz notas

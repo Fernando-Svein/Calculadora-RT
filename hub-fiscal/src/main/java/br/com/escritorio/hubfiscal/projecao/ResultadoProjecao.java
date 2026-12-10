@@ -123,7 +123,7 @@ public class ResultadoProjecao {
         public String id;
         public String rotulo;
         public int ano;
-        /** "oficial" (alíquotas de teste da base em 2026) ou as nominais enviadas (ex.: CBS 11,3%). */
+        /** "oficial" (alíquotas de teste da base em 2026) ou as nominais enviadas (ex.: CBS 10,5%). */
         public String aliquotas;
         public BigDecimal cbs;
         public BigDecimal ibsUf;

@@ -7,7 +7,7 @@
     - Funcional:  entradas inválidas, arquivos ruins e limites
     - Segurança:  permissões, CSRF, sessões, isolamento, cabeçalhos e força bruta
     - Empresas:   cadastro automático na importação (sem duplicar), edição das particularidades, relatório PDF
-    - Simulador:  importação de XML/SPED no simulador, consulta de CNPJ (API simulada) e auditor com 0,9% × 11,3%
+    - Simulador:  importação de XML/SPED no simulador, consulta de CNPJ (API simulada) e auditor com 0,9% × 10,5%
   No fim desliga a cópia e apaga os arquivos temporários. O hub em uso (porta 8090) continua no ar.
 
   Pré-requisitos: as calculadoras da Receita no ar (iniciar-hub.bat) e o hub compilado

@@ -53,7 +53,7 @@ import br.com.escritorio.hubfiscal.projecao.ResultadoProjecao.Mes;
  * crédito presumido do estoque) e compara com os tributos atuais (PIS, Cofins e ICMS das apurações).
  * <p>
  * Cenários: "alíquota de teste" (2026, a calculadora aplica as alíquotas da base oficial) e cenários de 2027+ com
- * alíquotas nominais (ex.: CBS 11,3% do TCU), que a calculadora usa e marca como cálculo simulado.
+ * alíquotas nominais (ex.: CBS 10,5%), que a calculadora usa e marca como cálculo simulado.
  */
 @Service
 public class ProjecaoService {
@@ -120,14 +120,14 @@ public class ProjecaoService {
 
     private static final Sugestao NENHUMA = new Sugestao(null, null, null);
     static final String ORIGEM_NOTA = "Da própria nota";
-    static final String ORIGEM_NCM = "Das demais notas do mesmo NCM";
-    static final String ORIGEM_SUGESTAO = "Sugestão pelo NCM (tabela oficial)";
+    static final String ORIGEM_NCM = "Das demais notas do mesmo NCM/NBS";
+    static final String ORIGEM_SUGESTAO = "Sugestão pelo NCM/NBS (tabela oficial)";
     static final String ORIGEM_INTEGRAL = "Integral: nenhum benefício aplicável sem confirmação";
     static final String ORIGEM_SEM_NCM = "Integral: sem NCM/NBS";
 
     /**
      * Cenários da projeção, um para cada posição do seletor de CBS do topo (única fonte da alíquota):
-     * "Oficial" = TESTE (2026, alíquotas de teste da própria calculadora); cenário = TCU (2027, CBS do
+     * "Oficial" = TESTE (2026, alíquotas de teste da própria calculadora); cenário = id "TCU" (2027, CBS do
      * hub.cenario-cbs menos 0,1 p.p. como nominal e IBS de 0,05% + 0,05%: ADCT, art. 127). Sem o cenário
      * configurado, só o oficial.
      */
@@ -147,7 +147,7 @@ public class ProjecaoService {
     static final BigDecimal IBS_2027_UF = new BigDecimal("0.05");
     static final BigDecimal IBS_2027_MUN = new BigDecimal("0.05");
 
-    /** CBS de 2027 no cenário: a alíquota de referência do seletor (ex.: TCU 11,3%) menos 0,1 p.p. (= 11,2%). */
+    /** CBS de 2027 no cenário: a alíquota de referência do seletor (ex.: 10,5%) menos 0,1 p.p. (= 10,4%). */
     static BigDecimal cbsEm2027(BigDecimal referencia) {
         return CenarioCbsService.cbsNoAno(referencia, 2027);
     }
@@ -309,7 +309,9 @@ public class ProjecaoService {
             if (g.tipo() == Tipo.VENDA && g.ncm() == null && g.nbs() == null && g.cClassTrib() == null) {
                 vendasSemNcm[0] = vendasSemNcm[0].add(e.getValue().baseEstimada().multiply(fator));
             }
-            BigDecimal baseEst = e.getValue().baseEstimada().multiply(fator);
+            // o ISS das NFS-e sai da base de 2026 a 2032 (como o vISSQN na calculadora oficial); em 2033 o ISS acabou
+            BigDecimal issFora = cp.ano() >= 2033 ? e.getValue().componentes.getOrDefault("vISSQN", BigDecimal.ZERO) : BigDecimal.ZERO;
+            BigDecimal baseEst = e.getValue().baseEstimada().add(issFora).multiply(fator);
             if (baseEst.signum() <= 0) {
                 continue;
             }
@@ -602,7 +604,7 @@ public class ProjecaoService {
         String motivo = null;
         if (s.aplicada() != null && !s.aplicada().cClassTrib().equals(esc.cClassTrib())) {
             alt = s.aplicada();
-            motivo = "as notas da empresa usam " + esc.cClassTrib() + " para este NCM";
+            motivo = "as notas da empresa usam " + esc.cClassTrib() + " para este NCM/NBS";
         } else if (s.descartada() != null && !s.descartada().cClassTrib().equals(esc.cClassTrib())) {
             alt = s.descartada();
             motivo = s.motivo();
@@ -632,10 +634,12 @@ public class ProjecaoService {
         if (cbs.compareTo(CEM) >= 0 && ibs.compareTo(CEM) >= 0) {
             return "Alíquota zero";
         }
-        return cbs.compareTo(ibs) == 0 ? "Redução " + pct(cbs) : "Redução CBS " + pct(cbs) + " / IBS " + pct(ibs);
+        return cbs.compareTo(ibs) == 0 ? "Redução " + percentual(cbs)
+                : "Redução CBS " + percentual(cbs) + " / IBS " + percentual(ibs);
     }
 
-    private static String pct(BigDecimal v) {
+    /** 60 → "60%"; 40.5 → "40,5%". */
+    private static String percentual(BigDecimal v) {
         return v.stripTrailingZeros().toPlainString().replace('.', ',') + "%";
     }
 
@@ -683,7 +687,7 @@ public class ProjecaoService {
                     + "entraram no cálculo. Cadastre a empresa e calcule de novo para o hub usar a atividade dela.");
         }
         if (!c.beneficiosNaoAplicados.isEmpty()) {
-            c.avisos.add("Há vendas (" + moeda(totalNao) + ") de NCMs com redução ou alíquota zero na tabela oficial que não "
+            c.avisos.add("Há vendas (" + moeda(totalNao) + ") de NCMs/NBS com redução ou alíquota zero na tabela oficial que não "
                     + "entraram no cálculo: alíquota zero, anexo que não combina com a atividade da empresa ou notas da empresa com "
                     + "outra classificação. Veja \"Benefícios a confirmar\"; se o benefício valer, a carga projetada fica menor.");
         }
@@ -990,7 +994,9 @@ public class ProjecaoService {
         l.add("Base de cálculo: nos itens de NF-e/NFC-e com NCM, a calculadora monta a base a partir dos componentes das notas "
                 + "(produtos, frete, seguro, outras despesas, descontos, ICMS, PIS/Cofins...) conforme a vigência de cada tributo no "
                 + "ano; nos demais (resumo do SPED sem NCM, energia, comunicação, fretes, serviços e despesas), a base enviada é "
-                + "valor − descontos − ICMS (LC 214/2025, art. 12, § 2º), porque sem NCM a calculadora não aplica as deduções.");
+                + "valor − descontos − ICMS (LC 214/2025, art. 12, § 2º), porque sem NCM a calculadora não aplica as deduções. "
+                + "Nas NFS-e (padrão nacional ou municipal ABRASF), a base é o valor do serviço − desconto incondicional − ISS "
+                + "(até 2032); NFS-e canceladas ou substituídas ficam fora.");
         l.add("Classificação: a das notas quando informada; senão a sugerida pelo NCM/NBS (anexo da LC 214/2025, como na "
                 + "classificação em lote); sem anexo, 000001 (tributação integral).");
         l.add("Créditos: compras e aquisições com CFOP de aquisição (mercadorias, insumos, ativo, uso e consumo, energia, "
@@ -999,6 +1005,7 @@ public class ProjecaoService {
                 + "pelo fornecedor e da documentação.");
         l.add("Tributos atuais: PIS e Cofins a recolher (EFD Contribuições, M200/M600) e ICMS a recolher (EFD ICMS/IPI, E110), "
                 + "ou os valores informados na tela. Em 2027 em diante a CBS substitui o PIS e a Cofins; o ICMS do histórico é mantido. "
+                + "O ISS dos serviços não entra na comparação: fica igual até 2028 e cai de 2029 a 2032, redução que o estudo não mostra. "
                 + "Não considera IPI, Imposto Seletivo, IRPJ/CSLL nem regimes específicos.");
         if (p.estoque() != null && p.estoque().valor() != null && p.estoque().valor().signum() > 0) {
             l.add("Crédito presumido do estoque (LC 214/2025, art. 381): " + moeda(p.estoque().valor()) + " × "

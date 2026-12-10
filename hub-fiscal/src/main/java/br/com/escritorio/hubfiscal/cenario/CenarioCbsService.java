@@ -99,11 +99,11 @@ public class CenarioCbsService {
 
     /**
      * ADCT, art. 127, parágrafo único (EC 132/2023): em 2027 e 2028 a CBS é cobrada com a alíquota reduzida em 0,1 ponto
-     * percentual (e o IBS a 0,05% + 0,05%). A alíquota do cenário (ex.: TCU 11,3%) é a de referência, cheia.
+     * percentual (e o IBS a 0,05% + 0,05%). A alíquota do cenário (ex.: 10,5%) é a de referência, cheia.
      */
     public static final BigDecimal REDUCAO_CBS_2027_2028 = new BigDecimal("0.1");
 
-    /** CBS do cenário no ano: a de referência, menos 0,1 p.p. em 2027 e 2028 (ex.: 11,3% → 11,2%). */
+    /** CBS do cenário no ano: a de referência, menos 0,1 p.p. em 2027 e 2028 (ex.: 10,5% → 10,4%). */
     public static BigDecimal cbsNoAno(BigDecimal referencia, int ano) {
         return ano == 2027 || ano == 2028 ? referencia.subtract(REDUCAO_CBS_2027_2028).max(BigDecimal.ZERO) : referencia;
     }
@@ -221,7 +221,12 @@ public class CenarioCbsService {
         BigDecimal alvo = alvo();
         BigDecimal oficial = null;
         BigDecimal soma = BigDecimal.ZERO, somaAntes = BigDecimal.ZERO;
-        int ajustados = 0;
+        BigDecimal extensaoTotal = numero(raiz.get("extensaoTotal"));
+        // mesma regra da calculadora oficial (PedagioService.ratearTributo): parcela exata do trecho = base × alíquota ×
+        // km do trecho ÷ km total; os centavos saem do rateio pelo maior resto, e os trechos somam o total arredondado.
+        // A alíquota efetiva de 4 casas da resposta é só informativa: tirar a proporção dela errava até 2 centavos.
+        List<ObjectNode> grupos = new java.util.ArrayList<>();
+        List<BigDecimal> exatas = new java.util.ArrayList<>();
         for (JsonNode trecho : raiz.path("trechos")) {
             if (!(trecho.get("cbs") instanceof ObjectNode cbs)) {
                 continue;
@@ -231,19 +236,24 @@ public class CenarioCbsService {
                 continue;
             }
             oficial = pOficial;
-            // alíquota efetiva do trecho = alíquota × participação da extensão do trecho
-            BigDecimal participacao = numeroOuZero(cbs.get("aliquotaEfetiva")).divide(pOficial, 10, ARREDONDAMENTO);
+            BigDecimal km = numero(trecho.get("extensaoTrecho"));
+            BigDecimal participacao = km != null && extensaoTotal != null && extensaoTotal.signum() > 0
+                    ? km.divide(extensaoTotal, DIVISAO)
+                    : numeroOuZero(cbs.get("aliquotaEfetiva")).divide(pOficial, DIVISAO); // resposta sem as extensões
             BigDecimal efetiva = alvo.multiply(participacao);
             BigDecimal base = numeroOuZero(trecho.get("baseCalculo"));
-            BigDecimal antes = numeroOuZero(cbs.get("tributoCalculado"));
-            BigDecimal depois = dinheiro(base.multiply(efetiva).divide(CEM, 10, ARREDONDAMENTO));
+            exatas.add(base.multiply(efetiva).movePointLeft(2));
+            somaAntes = somaAntes.add(numeroOuZero(cbs.get("tributoCalculado")));
             definir(cbs, "aliquota", alvo);
             definir(cbs, "aliquotaEfetiva", efetiva.setScale(4, ARREDONDAMENTO));
-            definir(cbs, "tributoCalculado", depois);
-            soma = soma.add(depois);
-            somaAntes = somaAntes.add(antes);
-            ajustados++;
+            grupos.add(cbs);
         }
+        List<BigDecimal> parcelas = ratear(exatas);
+        for (int i = 0; i < grupos.size(); i++) {
+            definir(grupos.get(i), "tributoCalculado", parcelas.get(i));
+            soma = soma.add(parcelas.get(i));
+        }
+        int ajustados = grupos.size();
         if (raiz.path("total").get("cbsTotal") instanceof ObjectNode tot) {
             BigDecimal delta = soma.subtract(somaAntes);
             for (String campo : List.of("valorApurado", "valorDevido", "valorTributo")) {
@@ -258,6 +268,36 @@ public class CenarioCbsService {
     }
 
     // ---------------------------------------------------------------- auxiliares
+
+    /** Divisão como a da calculadora oficial: 34 dígitos significativos, meio para o par. */
+    private static final java.math.MathContext DIVISAO = new java.math.MathContext(34, RoundingMode.HALF_EVEN);
+
+    /**
+     * Rateio em centavos igual ao da calculadora oficial (ArredondamentoUtils.ratearValorFiscal): o total é a soma
+     * exata arredondada uma vez; cada parcela recebe o valor truncado no centavo e os centavos que faltam vão às de
+     * maior resto (empate: a de menor posição).
+     */
+    static List<BigDecimal> ratear(List<BigDecimal> exatas) {
+        BigDecimal total = exatas.stream().reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_EVEN);
+        List<BigDecimal> parcelas = new java.util.ArrayList<>();
+        List<BigDecimal> restos = new java.util.ArrayList<>();
+        List<Integer> ordem = new java.util.ArrayList<>();
+        BigDecimal distribuido = BigDecimal.ZERO;
+        for (int i = 0; i < exatas.size(); i++) {
+            BigDecimal t = exatas.get(i).setScale(2, RoundingMode.DOWN);
+            parcelas.add(t);
+            restos.add(exatas.get(i).subtract(t));
+            ordem.add(i);
+            distribuido = distribuido.add(t);
+        }
+        ordem.sort((a, b) -> restos.get(b).compareTo(restos.get(a)));
+        int faltam = total.subtract(distribuido).movePointRight(2).intValueExact();
+        for (int k = 0; k < faltam && !ordem.isEmpty(); k++) {
+            int p = ordem.get(k % ordem.size());
+            parcelas.set(p, parcelas.get(p).add(new BigDecimal("0.01")));
+        }
+        return parcelas;
+    }
 
     /**
      * Passa um grupo informativo da CBS (alíquota + valor) para o cenário: alíquota × cenário ÷ referência
@@ -388,7 +428,7 @@ public class CenarioCbsService {
         return b.setScale(2, ARREDONDAMENTO);
     }
 
-    /** 0,90 / 11,30 — mesmo formato da memória de cálculo da calculadora. */
+    /** 0,90 / 10,50 — mesmo formato da memória de cálculo da calculadora. */
     private static String fmt(BigDecimal b) {
         DecimalFormat f = new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.of("pt", "BR")));
         return f.format(b);

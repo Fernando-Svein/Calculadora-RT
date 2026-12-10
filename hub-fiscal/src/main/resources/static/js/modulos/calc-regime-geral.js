@@ -29,7 +29,7 @@
     grupo: 'Calculadoras – Regime Regular',
     icone: '🧮',
     ordem: 1,
-    etiquetas: ['Regime Regular', 'projeção', 'estudo comparativo', '2027', 'TCU', 'balancete', 'ECD', 'ECF'],
+    etiquetas: ['Regime Regular', 'projeção', 'estudo comparativo', '2027', 'cenário CBS', 'balancete', 'ECD', 'ECF'],
     descricao: 'Calcula CBS, IBS e Imposto Seletivo de uma operação com vários itens, e projeta o IBS/CBS do movimento real (SPED, XML, balancete) em estudo comparativo com PDF.',
     render(raiz, params) {
       raiz.innerHTML = comp.cabecalho('Simulador Regime Regular',

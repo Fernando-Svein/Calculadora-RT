@@ -190,7 +190,7 @@ public final class ProjecaoExcel {
     /** Vendas por classificação aplicada e benefícios a confirmar (fora do cálculo). */
     private static void classificacoes(Planilha p, ResultadoProjecao r) {
         List<Coluna> cols = List.of(Coluna.texto("Cenário", 34), Coluna.texto("cClassTrib", 10), Coluna.textoLongo("Descrição", 50),
-                Coluna.texto("Tratamento", 22), Coluna.texto("Origem da classificação", 44), Coluna.numero("NCMs"),
+                Coluna.texto("Tratamento", 22), Coluna.texto("Origem da classificação", 44), Coluna.numero("NCMs/NBS"),
                 Coluna.moeda("Base de vendas"));
         List<Object[]> linhas = new ArrayList<>();
         for (Cenario c : r.cenarios) {

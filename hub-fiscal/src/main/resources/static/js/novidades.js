@@ -82,8 +82,8 @@
     ['8. Vendas por NCM', [
       'Classificar cadastro ou Auditar XML: abaixo do resultado, o quadro <strong>Vendas por NCM</strong> mostra o valor vendido por empresa e NCM, com o total geral (também na aba da planilha). Em "O que entra no total" aparecem os itens que ficaram de fora (entradas, remessas, devoluções...).',
     ]],
-    ['7. Auditor com 0,9% e 11,3%', [
-      'Auditar XML com <code>testes/dados/nfe-auditoria-cenario.xml</code>: a CBS aparece calculada com a alíquota oficial (0,9%: R$ 68,26) e com o Cenário TCU (11,3%: R$ 857,10), lado a lado na tela e no Excel.',
+    ['7. Auditor com 0,9% e 10,5%', [
+      'Auditar XML com <code>testes/dados/nfe-auditoria-cenario.xml</code>: a CBS aparece calculada com a alíquota oficial (0,9%: R$ 68,26) e com o Cenário CBS (10,5%: R$ 796,42), lado a lado na tela e no Excel.',
     ]],
   ];
 
@@ -101,7 +101,7 @@
     '<strong>Aviso de empresas novas</strong> vai num cabeçalho da resposta do lote (e não no resultado), para não alterar o resultado nem a planilha do lote.',
     '<strong>Botão "Atualizar agora":</strong> o hub não roda a atualização (no Linux ele não tem privilégio para parar e religar serviços). Ele grava um pedido em <code>logs/pedido-atualizacao.json</code>; no Linux uma unidade <code>hubfiscal-atualizacao.path</code> do systemd (root) inicia a mesma verificação das 03:00; no Windows o hub inicia <code>scripts\\hub.ps1 verificar</code>. Só verifica e atualiza se houver versão nova; desligável com <code>hub.atualizacao-manual: desativada</code>.',
     '<strong>Consulta de CNPJ pela BrasilAPI, com a minhareceita.org (fonte dela) como reserva</strong> quando a BrasilAPI falha – ela responde 503 para alguns CNPJs (gratuita, sem chave, republica os dados abertos do CNPJ): o servidor envia só o CNPJ consultado e precisa de internet. Não há garantia de disponibilidade nem limite publicado; o hub guarda cada resposta por 24 h. Se o escritório tiver contrato com outro provedor, basta trocar <code>hub.consulta-cnpj-url</code> (o formato da resposta precisa ser o da BrasilAPI) ou desligar com <code>desativada</code>.',
-    '<strong>Auditor:</strong> o status OK/Divergente continua comparando o XML com a alíquota oficial (a que vale para a nota em 2026). A coluna do cenário TCU é só simulação, calculada no hub sem nova chamada à calculadora.',
+    '<strong>Auditor:</strong> o status OK/Divergente continua comparando o XML com a alíquota oficial (a que vale para a nota em 2026). A coluna do cenário de CBS é só simulação, calculada no hub sem nova chamada à calculadora.',
     '<strong>Importação no simulador:</strong> cada XML é uma operação (data e local próprios): com vários arquivos, a tela pede qual simular. O simulador carrega até 300 itens por documento; acima disso, use o processamento em lote. A sugestão de cClassTrib é a mesma da classificação em lote (anexo do NCM/NBS; sem anexo, 000001) e precisa ser conferida.',
     '<strong>Nome:</strong> a marca voltou a "Hub Fiscal" em telas, títulos, PDF, scripts e documentação. O PDF da documentação em <code>docs/</code> foi gerado antes e não foi alterado.',
     '<strong>Este quadro</strong> aparece só para administradores e pode ser ocultado.',

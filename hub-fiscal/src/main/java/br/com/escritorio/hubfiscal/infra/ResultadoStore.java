@@ -23,8 +23,11 @@ import br.com.escritorio.hubfiscal.config.HubProperties;
 @Component
 public class ResultadoStore {
 
-    private record Entrada(Object valor, long dono, Instant criado) {
+    /** {@code ordem}: sequência de gravação; dois resultados no mesmo instante tinham ordem indefinida no descarte. */
+    private record Entrada(Object valor, long dono, Instant criado, long ordem) {
     }
+
+    private long sequencia;
 
     private final Map<String, Entrada> dados = new ConcurrentHashMap<>();
     private final Duration retencao;
@@ -42,9 +45,9 @@ public class ResultadoStore {
      */
     public synchronized String guardar(Object valor, long dono) {
         String id = UUID.randomUUID().toString();
-        dados.put(id, new Entrada(valor, dono, Instant.now()));
+        dados.put(id, new Entrada(valor, dono, Instant.now(), ++sequencia));
         List<String> doDono = dados.entrySet().stream().filter(e -> e.getValue().dono() == dono)
-                .sorted(Comparator.comparing(e -> e.getValue().criado())).map(Map.Entry::getKey).toList();
+                .sorted(Comparator.comparingLong(e -> e.getValue().ordem())).map(Map.Entry::getKey).toList();
         doDono.subList(0, Math.max(0, doDono.size() - porUsuario)).forEach(dados::remove);
         return id;
     }

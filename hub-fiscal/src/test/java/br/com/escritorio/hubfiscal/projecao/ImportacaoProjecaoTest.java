@@ -206,6 +206,44 @@ class ImportacaoProjecaoTest {
         assertTrue(d.avisos.stream().anyMatch(a -> a.contains("não cumulativo")), d.avisos.toString());
     }
 
+    /** NF-e de venda (CFOP 5102, 500,00) de {@code emitente} para {@code destinatario}, ambos no Amapá. */
+    private static MultipartFile nfe(String nome, int numero, String emitente, String destinatario) {
+        String chave = "16" + "2601" + emitente + "55001" + String.format("%09d", numero) + "1" + String.format("%08d", numero);
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><nfeProc xmlns=\"http://www.portalfiscal.inf.br/nfe\" versao=\"4.00\">"
+                + "<NFe><infNFe Id=\"NFe" + chave + "\" versao=\"4.00\"><ide><cUF>16</cUF><mod>55</mod><nNF>" + numero
+                + "</nNF><dhEmi>2026-01-10T10:00:00-03:00</dhEmi><tpNF>1</tpNF><cMunFG>1600303</cMunFG></ide>"
+                + "<emit><CNPJ>" + emitente + "</CNPJ><xNome>EMITENTE " + emitente + "</xNome><enderEmit><cMun>1600303</cMun><UF>AP"
+                + "</UF></enderEmit><CRT>3</CRT></emit><dest><CNPJ>" + destinatario + "</CNPJ><xNome>Destinatario</xNome></dest>"
+                + "<det nItem=\"1\"><prod><cProd>P1</cProd><xProd>Produto</xProd><NCM>30049099</NCM><CFOP>5102</CFOP>"
+                + "<uCom>UN</uCom><qCom>1</qCom><vProd>500.00</vProd></prod><imposto><ICMS><ICMS00><vICMS>0</vICMS></ICMS00></ICMS>"
+                + "</imposto></det></infNFe></NFe><protNFe><infProt><chNFe>" + chave + "</chNFe><cStat>100</cStat></infProt>"
+                + "</protNFe></nfeProc>";
+        return new MockMultipartFile("arquivos", nome, "application/xml", xml.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    void empresaSaiDasNotasDeSaidaEAsDeEntradaViramCompras() {
+        String fornecedor = "44555666000177";
+        String cliente = "99888777000166";
+        // 1 venda da empresa e 3 compras do mesmo fornecedor: o fornecedor emitiu mais, mas não está em todas as notas
+        DadosProjecao d = importar(nfe("saida.xml", 1, CNPJ_MATRIZ, cliente), nfe("entrada-1.xml", 2, fornecedor, CNPJ_MATRIZ),
+                nfe("entrada-2.xml", 3, fornecedor, CNPJ_MATRIZ), nfe("entrada-3.xml", 4, fornecedor, CNPJ_MATRIZ));
+        assertEquals(CNPJ_MATRIZ, d.empresaCnpj);
+        Map<String, Object> m = janeiro(d);
+        igual("500.00", m.get("vendas"));
+        igual("1500.00", m.get("compras"));
+        assertEquals(1, d.estabelecimentos.get(CNPJ_MATRIZ).notasEmitidas);
+        assertEquals(3, d.estabelecimentos.get(CNPJ_MATRIZ).notasRecebidas);
+        assertEquals(0, d.notasDeTerceiros);
+
+        // nota de outra empresa (nem emitente nem destinatária) fica de fora
+        DadosProjecao t = importar(nfe("saida.xml", 1, CNPJ_MATRIZ, cliente), nfe("saida-2.xml", 5, CNPJ_MATRIZ, cliente),
+                nfe("outra.xml", 6, fornecedor, "55666777000188"));
+        assertEquals(CNPJ_MATRIZ, t.empresaCnpj);
+        assertEquals(1, t.notasDeTerceiros);
+        assertTrue(t.avisos.stream().anyMatch(a -> a.contains("Nenhum XML de entrada")), t.avisos.toString());
+    }
+
     private static long temporarios(Path dir) throws IOException {
         try (Stream<Path> s = Files.list(dir)) {
             return s.filter(p -> p.getFileName().toString().startsWith("hub-projecao-")).count();

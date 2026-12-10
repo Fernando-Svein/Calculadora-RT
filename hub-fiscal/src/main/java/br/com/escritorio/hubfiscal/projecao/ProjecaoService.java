@@ -19,6 +19,9 @@ import br.com.escritorio.hubfiscal.catalogo.BaseOficial;
 import br.com.escritorio.hubfiscal.catalogo.Candidata;
 import br.com.escritorio.hubfiscal.catalogo.CatalogoService;
 import br.com.escritorio.hubfiscal.cenario.CenarioCbsService;
+import br.com.escritorio.hubfiscal.classificacao.ClassificacaoService;
+import br.com.escritorio.hubfiscal.classificacao.ClassificacaoService.PerfilEmpresa;
+import br.com.escritorio.hubfiscal.classificacao.PerfilAtividade;
 import br.com.escritorio.hubfiscal.config.ErroHandler.ErroNegocio;
 import br.com.escritorio.hubfiscal.config.HubProperties;
 import br.com.escritorio.hubfiscal.importacao.ContaContabil;
@@ -97,12 +100,30 @@ public class ProjecaoService {
     private final ApiReceitaClient api;
     private final CatalogoService catalogo;
     private final HubProperties props;
+    private final ClassificacaoService perfis;
 
-    public ProjecaoService(ApiReceitaClient api, CatalogoService catalogo, HubProperties props) {
+    public ProjecaoService(ApiReceitaClient api, CatalogoService catalogo, HubProperties props,
+            ClassificacaoService perfis) {
         this.api = api;
         this.catalogo = catalogo;
         this.props = props;
+        this.perfis = perfis;
     }
+
+    /** Classificação escolhida para um grupo e de onde ela veio. */
+    private record Escolha(String cst, String cClassTrib, String origem) {
+    }
+
+    /** Sugestão pelo NCM: a que pode entrar sem confirmação e o primeiro benefício descartado (com o motivo). */
+    private record Sugestao(Candidata aplicada, Candidata descartada, String motivo) {
+    }
+
+    private static final Sugestao NENHUMA = new Sugestao(null, null, null);
+    static final String ORIGEM_NOTA = "Da própria nota";
+    static final String ORIGEM_NCM = "Das demais notas do mesmo NCM";
+    static final String ORIGEM_SUGESTAO = "Sugestão pelo NCM (tabela oficial)";
+    static final String ORIGEM_INTEGRAL = "Integral: nenhum benefício aplicável sem confirmação";
+    static final String ORIGEM_SEM_NCM = "Integral: sem NCM/NBS";
 
     /**
      * Cenários da projeção, um para cada posição do seletor de CBS do topo (única fonte da alíquota):
@@ -255,10 +276,18 @@ public class ProjecaoService {
         boolean porEstabelecimento = d.estabelecimentos.size() > 1;
 
         // itens a enviar, por mês projetado e documento
-        Map<String, Candidata> sugestoes = new ConcurrentHashMap<>();
+        Map<String, Sugestao> sugestoes = new ConcurrentHashMap<>();
         Map<YearMonth, YearMonth> projetado = new LinkedHashMap<>();
         origem.forEach(m -> projetado.put(m, YearMonth.of(cp.ano(), m.getMonthValue())));
         List<ItemEnvio> itens = new ArrayList<>();
+        // classificação: a da nota; senão a das demais notas do mesmo NCM; senão a sugestão pelo NCM com a regra do CNAE
+        PerfilEmpresa perfil = perfilDaEmpresa(d.empresaCnpj);
+        c.atividadeEmpresa = perfil.texto();
+        Map<String, String[]> daNota = classificacaoDasNotas(d);
+        Map<String, Map<String, Object>> tabela = tabelaClassificacoes(LocalDate.of(cp.ano(), 6, 15));
+        Map<String, BigDecimal> vendasPorClasse = new LinkedHashMap<>();
+        Map<String, java.util.Set<String>> ncmsPorClasse = new HashMap<>();
+        Map<String, BigDecimal> naoAplicados = new LinkedHashMap<>();
         BigDecimal[] vendasSemNcm = { BigDecimal.ZERO };
         for (Map.Entry<Grupo, Soma> e : d.grupos.entrySet()) {
             Grupo g = e.getKey();
@@ -270,7 +299,9 @@ public class ProjecaoService {
                 continue;
             }
             BigDecimal fator = g.tipo() == Tipo.VENDA || g.tipo() == Tipo.DEVOLUCAO_VENDA ? fatorVendas : fatorCompras;
-            String[] cls = classificacao(g, projetado.get(g.mes()).atDay(15), sugestoes);
+            LocalDate dataCls = projetado.get(g.mes()).atDay(15);
+            Escolha esc = classificacao(g, dataCls, daNota, perfil.perfil(), sugestoes);
+            String[] cls = { esc.cst(), esc.cClassTrib() };
             Map<String, BigDecimal> comp = escalar(e.getValue().componentes, fator);
             // componentes só com NCM: sem NCM a calculadora oficial não aplica as deduções (testado: vProd 1.000 e
             // vICMS 180 dão base 1.000 sem NCM e 820 com NCM). Sem NCM vai a base já sem o ICMS (LC 214/2025, art. 12, § 2º)
@@ -282,11 +313,21 @@ public class ProjecaoService {
             if (baseEst.signum() <= 0) {
                 continue;
             }
+            if (g.tipo() == Tipo.VENDA) {
+                String k = esc.cClassTrib() + "|" + esc.origem();
+                vendasPorClasse.merge(k, baseEst, BigDecimal::add);
+                String cod = g.nbs() != null ? g.nbs() : g.ncm();
+                if (cod != null) {
+                    ncmsPorClasse.computeIfAbsent(k, x -> new java.util.HashSet<>()).add(cod);
+                    beneficioNaoAplicado(g, esc, dataCls, perfil.perfil(), sugestoes, tabela, baseEst, naoAplicados);
+                }
+            }
             itens.add(new ItemEnvio(g.tipo(), g.categoria(), g.mes(), g.nbs() != null ? g.nbs() : g.ncm(), cls[0], cls[1],
                     g.modelo(), componentes ? comp : null, componentes ? null : baseEst.setScale(2, RoundingMode.HALF_EVEN),
                     baseEst, null, g.estabelecimento(), g.estabelecimento() == null ? principal
                             : locais.getOrDefault(g.estabelecimento(), principal)));
         }
+        quadroClassificacoes(c, vendasPorClasse, ncmsPorClasse, naoAplicados, tabela, perfil);
         // despesas marcadas do balancete (crédito): valor do mês correspondente (ou rateado pelos meses projetados)
         for (DespesaPedida dp : despesas) {
             ContaContabil conta = d.contas.get(dp.conta());
@@ -424,6 +465,13 @@ public class ProjecaoService {
             c.avisos.add("Mês(es) sem apuração de PIS, Cofins e ICMS no envio: " + String.join(", ", semApuracao)
                     + ". A comparação desses meses fica sem a carga atual; envie a EFD ou informe os valores na tela.");
         }
+        c.semNotasDeCompra = d.grupos.keySet().stream().noneMatch(g -> g.tipo() == Tipo.COMPRA);
+        if (c.semNotasDeCompra) {
+            c.avisos.add("Nenhuma nota de compra foi enviada: os créditos das compras não foram estimados, e a CBS e o IBS a recolher "
+                    + "ficam acima do que seriam. Envie os XMLs de entrada (notas recebidas) ou a EFD ICMS/IPI do período."
+                    + (c.total.devolucaoCompraCbs.signum() > 0 ? " As devoluções de compra emitidas pela empresa estornam crédito ("
+                            + moeda(c.total.devolucaoCompraCbs) + " de CBS): aparecem na coluna do estorno, separadas do crédito." : ""));
+        }
         if (c.comprasSimples.signum() > 0) {
             c.avisos.add("Compras de fornecedores do Simples Nacional (" + moeda(c.comprasSimples) + ") não entraram no crédito: "
                     + "o crédito é o IBS/CBS destacado pelo fornecedor, que depende do DAS dele.");
@@ -435,35 +483,211 @@ public class ProjecaoService {
         return c;
     }
 
-    /** NCM/NBS + documento → CST e cClassTrib: o do documento; senão a sugestão da classificação em lote; senão 000001. */
-    private String[] classificacao(Grupo g, LocalDate data, Map<String, Candidata> cache) {
+    /**
+     * Classificação de um grupo (mesmo NCM/NBS → mesmo tratamento):
+     * <ol>
+     * <li>a cClassTrib da própria nota;</li>
+     * <li>sem ela, a classificação predominante nas demais notas do mesmo NCM (a que a empresa já usa);</li>
+     * <li>sem nenhuma nota classificada, a sugestão pelo NCM ({@link #sugestao}): nas saídas, sem alíquota zero e sem
+     * benefício de anexo que descreve produto específico quando o CNAE principal não combina (a mesma regra da
+     * classificação em lote, {@link PerfilAtividade});</li>
+     * <li>senão, tributação integral (000001).</li>
+     * </ol>
+     */
+    private Escolha classificacao(Grupo g, LocalDate data, Map<String, String[]> daNota, PerfilAtividade perfil,
+            Map<String, Sugestao> cache) {
         if (g.cClassTrib() != null && g.cClassTrib().matches("\\d{6}")) {
-            return new String[] { g.cst() != null ? g.cst() : g.cClassTrib().substring(0, 3), g.cClassTrib() };
+            return new Escolha(g.cst() != null ? g.cst() : g.cClassTrib().substring(0, 3), g.cClassTrib(), ORIGEM_NOTA);
         }
         String codigo = g.nbs() != null ? g.nbs() : g.ncm();
         if (codigo == null || g.tipo() == Tipo.FORA) {
-            return new String[] { "000", INTEGRAL };
+            return new Escolha("000", INTEGRAL, ORIGEM_SEM_NCM);
         }
-        String chave = (g.nbs() != null ? "NBS" : "NCM") + codigo + "|" + g.modelo() + "|" + data.getYear();
-        Candidata c = cache.computeIfAbsent(chave, k -> {
+        String[] nota = daNota.get(chaveNcm(g));
+        if (nota != null) {
+            return new Escolha(nota[1], nota[0], ORIGEM_NCM);
+        }
+        Candidata s = sugestao(g, data, perfil, cache).aplicada();
+        return s == null ? new Escolha("000", INTEGRAL, ORIGEM_INTEGRAL) : new Escolha(s.cst(), s.cClassTrib(), ORIGEM_SUGESTAO);
+    }
+
+    /** Saídas (vendas e devoluções de venda): a classificação é da empresa e segue a regra do CNAE. */
+    private static boolean saida(Tipo t) {
+        return t == Tipo.VENDA || t == Tipo.DEVOLUCAO_VENDA;
+    }
+
+    /** "S|NCM38221990": lado (saída/entrada) e NCM/NBS do grupo; null sem NCM/NBS. */
+    private static String chaveNcm(Grupo g) {
+        String codigo = g.nbs() != null ? "NBS" + g.nbs() : g.ncm() != null ? "NCM" + g.ncm() : null;
+        return codigo == null ? null : (saida(g.tipo()) ? "S|" : "E|") + codigo;
+    }
+
+    /** Por NCM/NBS e lado: {cClassTrib, CST} predominante (pela base) nas notas que trazem a classificação. */
+    static Map<String, String[]> classificacaoDasNotas(DadosProjecao d) {
+        Map<String, Map<String, BigDecimal>> porNcm = new HashMap<>();
+        d.grupos.forEach((g, s) -> {
+            String k = chaveNcm(g);
+            if (k != null && g.tipo() != Tipo.FORA && g.cClassTrib() != null && g.cClassTrib().matches("\\d{6}")) {
+                String cst = g.cst() != null ? g.cst() : g.cClassTrib().substring(0, 3);
+                porNcm.computeIfAbsent(k, x -> new TreeMap<>()).merge(g.cClassTrib() + "|" + cst, s.baseEstimada().abs(),
+                        BigDecimal::add);
+            }
+        });
+        Map<String, String[]> r = new HashMap<>();
+        porNcm.forEach((k, v) -> {
+            String melhor = null;
+            for (Map.Entry<String, BigDecimal> e : v.entrySet()) {
+                if (melhor == null || e.getValue().compareTo(v.get(melhor)) > 0) {
+                    melhor = e.getKey();
+                }
+            }
+            r.put(k, melhor.split("\\|"));
+        });
+        return r;
+    }
+
+    /**
+     * Sugestão pelo NCM/NBS: a primeira classificação específica da tabela oficial (na ordem da classificação em lote)
+     * admitida no documento e sem condição. Nas saídas ficam de fora, para o contador confirmar, a alíquota zero e os
+     * benefícios de anexo que descrevem um produto específico quando a atividade da empresa não combina.
+     */
+    private Sugestao sugestao(Grupo g, LocalDate data, PerfilAtividade perfil, Map<String, Sugestao> cache) {
+        String codigo = g.nbs() != null ? g.nbs() : g.ncm();
+        boolean saida = saida(g.tipo());
+        return cache.computeIfAbsent(chaveNcm(g) + "|" + g.modelo() + "|" + data.getYear(), k -> {
             try {
                 AnaliseNomenclatura an = catalogo.analisar(g.nbs() != null ? BaseOficial.Tipo.NBS : BaseOficial.Tipo.NCM,
                         codigo, data, g.modelo());
                 if (an == null || !an.valida()) {
-                    return SEM;
+                    return NENHUMA;
                 }
-                return an.especificas().stream().filter(Candidata::dfeCompativel).filter(x -> !x.condicional()).findFirst()
-                        .orElse(SEM);
+                Candidata descartada = null;
+                String motivo = null;
+                for (Candidata x : an.especificas()) {
+                    if (!x.dfeCompativel() || x.condicional()) {
+                        continue;
+                    }
+                    String m = !saida ? null
+                            : aliquotaZero(x) ? "alíquota zero: só entra com a confirmação do contador"
+                                    : perfil.restringe(x) ? "o Anexo " + x.anexo() + " descreve um produto específico e a "
+                                            + "atividade da empresa (CNAE principal) não combina com ele"
+                                            : null;
+                    if (m == null) {
+                        return new Sugestao(x, descartada, motivo);
+                    }
+                    if (descartada == null) {
+                        descartada = x;
+                        motivo = m;
+                    }
+                }
+                return new Sugestao(null, descartada, motivo);
             } catch (RuntimeException e) {
-                return SEM;
+                return NENHUMA;
             }
         });
-        return c == SEM ? new String[] { "000", INTEGRAL } : new String[] { c.cst(), c.cClassTrib() };
     }
 
-    /** Marcador de "sem sugestão" no cache (ConcurrentHashMap não aceita null). */
-    private static final Candidata SEM = new Candidata(INTEGRAL, "000", null, null, null, null, null, null, false, false,
-            null, null, null, null, true);
+    private static boolean aliquotaZero(Candidata c) {
+        return c.reducaoCbs() != null && c.reducaoCbs().compareTo(CEM) >= 0;
+    }
+
+    /**
+     * Venda com um benefício da tabela oficial para o NCM maior que o aplicado: soma a base em {@code naoAplicados}
+     * (chave NCM|cClassTrib do benefício|motivo|cClassTrib aplicada), para a lista "a confirmar".
+     */
+    private void beneficioNaoAplicado(Grupo g, Escolha esc, LocalDate data, PerfilAtividade perfil, Map<String, Sugestao> cache,
+            Map<String, Map<String, Object>> tabela, BigDecimal base, Map<String, BigDecimal> naoAplicados) {
+        Sugestao s = sugestao(g, data, perfil, cache);
+        Candidata alt = null;
+        String motivo = null;
+        if (s.aplicada() != null && !s.aplicada().cClassTrib().equals(esc.cClassTrib())) {
+            alt = s.aplicada();
+            motivo = "as notas da empresa usam " + esc.cClassTrib() + " para este NCM";
+        } else if (s.descartada() != null && !s.descartada().cClassTrib().equals(esc.cClassTrib())) {
+            alt = s.descartada();
+            motivo = s.motivo();
+        }
+        if (alt == null || Valores.zeroSeNulo(alt.reducaoCbs()).compareTo(reducaoCbs(tabela.get(esc.cClassTrib()))) <= 0) {
+            return;
+        }
+        String cod = g.nbs() != null ? g.nbs() : g.ncm();
+        naoAplicados.merge(cod + "|" + alt.cClassTrib() + "|" + motivo + "|" + esc.cClassTrib(), base, BigDecimal::add);
+    }
+
+    private static BigDecimal reducaoCbs(Map<String, Object> reg) {
+        return reg == null ? BigDecimal.ZERO : Valores.zeroSeNulo(J.num(reg, "percentualReducaoCbs"));
+    }
+
+    /** "Alíquota cheia", "Redução 60%", "Redução CBS 60% / IBS 40%", "Alíquota zero" (registro da tabela oficial). */
+    static String tratamento(Map<String, Object> reg) {
+        if (reg == null) {
+            return "";
+        }
+        BigDecimal cbs = reducaoCbs(reg);
+        BigDecimal ibs = Valores.zeroSeNulo(J.num(reg, "percentualReducaoIbsUf"));
+        if (cbs.signum() == 0 && ibs.signum() == 0) {
+            String t = J.str(reg, "descricaoTratamentoTributario");
+            return String.valueOf(J.str(reg, "codigo")).startsWith("000") || t == null || t.isBlank() ? "Alíquota cheia" : t;
+        }
+        if (cbs.compareTo(CEM) >= 0 && ibs.compareTo(CEM) >= 0) {
+            return "Alíquota zero";
+        }
+        return cbs.compareTo(ibs) == 0 ? "Redução " + pct(cbs) : "Redução CBS " + pct(cbs) + " / IBS " + pct(ibs);
+    }
+
+    private static String pct(BigDecimal v) {
+        return v.stripTrailingZeros().toPlainString().replace('.', ',') + "%";
+    }
+
+    /** Perfil de atividade pelo CNAE principal do cadastro; sem o serviço de classificação (testes), sem CNAE. */
+    private PerfilEmpresa perfilDaEmpresa(String cnpj) {
+        try {
+            return perfis == null ? new PerfilEmpresa(PerfilAtividade.SEM_CNAE, null, null) : perfis.perfil(cnpj);
+        } catch (RuntimeException e) {
+            return new PerfilEmpresa(PerfilAtividade.SEM_CNAE, null, null);
+        }
+    }
+
+    /** Tabela oficial de classificações (descrição e reduções); vazia se a calculadora não responder. */
+    private Map<String, Map<String, Object>> tabelaClassificacoes(LocalDate data) {
+        try {
+            return catalogo.classificacoes(data);
+        } catch (RuntimeException e) {
+            return Map.of();
+        }
+    }
+
+    /** Monta o quadro de vendas por classificação e a lista de benefícios a confirmar, com os avisos. */
+    private static void quadroClassificacoes(Cenario c, Map<String, BigDecimal> vendasPorClasse,
+            Map<String, java.util.Set<String>> ncmsPorClasse, Map<String, BigDecimal> naoAplicados,
+            Map<String, Map<String, Object>> tabela, PerfilEmpresa perfil) {
+        vendasPorClasse.forEach((k, v) -> {
+            String[] s = k.split("\\|", 2);
+            Map<String, Object> reg = tabela.get(s[0]);
+            c.classificacoesVendas.add(new ResultadoProjecao.ClassificacaoVendas(s[0], reg == null ? null : J.str(reg, "descricao"),
+                    tratamento(reg), s[1], ncmsPorClasse.getOrDefault(k, java.util.Set.of()).size(),
+                    v.setScale(2, RoundingMode.HALF_EVEN)));
+        });
+        c.classificacoesVendas.sort(java.util.Comparator.comparing(ResultadoProjecao.ClassificacaoVendas::base).reversed());
+        BigDecimal totalNao = BigDecimal.ZERO;
+        for (Map.Entry<String, BigDecimal> e : naoAplicados.entrySet()) {
+            String[] s = e.getKey().split("\\|", 4);
+            c.beneficiosNaoAplicados.add(new ResultadoProjecao.BeneficioNaoAplicado(s[0], s[1], tratamento(tabela.get(s[1])), s[2],
+                    s[3], e.getValue().setScale(2, RoundingMode.HALF_EVEN)));
+            totalNao = totalNao.add(e.getValue());
+        }
+        c.beneficiosNaoAplicados.sort(java.util.Comparator.comparing(ResultadoProjecao.BeneficioNaoAplicado::base).reversed());
+        if (perfil.perfil() == PerfilAtividade.SEM_CNAE) {
+            c.avisos.add("A empresa não está no cadastro com a consulta de CNPJ: sem o CNAE principal, os benefícios de anexos "
+                    + "que descrevem um produto específico (dispositivos médicos, insumos agropecuários, acessibilidade...) não "
+                    + "entraram no cálculo. Cadastre a empresa e calcule de novo para o hub usar a atividade dela.");
+        }
+        if (!c.beneficiosNaoAplicados.isEmpty()) {
+            c.avisos.add("Há vendas (" + moeda(totalNao) + ") de NCMs com redução ou alíquota zero na tabela oficial que não "
+                    + "entraram no cálculo: alíquota zero, anexo que não combina com a atividade da empresa ou notas da empresa com "
+                    + "outra classificação. Veja \"Benefícios a confirmar\"; se o benefício valer, a carga projetada fica menor.");
+        }
+    }
 
     private List<Calculo> calcularBloco(List<ItemEnvio> bloco, YearMonth mes, int municipio, String uf, CenarioPedido cp) {
         Map<String, Object> op = new LinkedHashMap<>();

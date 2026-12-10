@@ -21,7 +21,7 @@ import br.com.escritorio.hubfiscal.catalogo.Candidata;
  * padrão. O item continua em "Revisar" com o texto do anexo para o contador confirmar.
  * Usa só o CNAE principal: um secundário (ex.: adubos numa loja de construção) não muda o perfil.
  */
-enum PerfilAtividade {
+public enum PerfilAtividade {
 
     FARMACIA("Farmácia / medicamentos", List.of("4771", "4644", "2121", "2123"), Set.of("IV", "VI", "XII")),
     SAUDE("Produtos para saúde / médico-hospitalares", List.of("4645", "4664", "4773", "3250", "86"),
@@ -59,7 +59,7 @@ enum PerfilAtividade {
         this.anexosLiberados = anexosLiberados;
     }
 
-    String rotulo() {
+    public String rotulo() {
         return rotulo;
     }
 
@@ -96,12 +96,12 @@ enum PerfilAtividade {
     }
 
     /** Perfil que não libera nenhum anexo de descrição específica (o benefício fica só como alternativa). */
-    boolean anexosLiberadosVazio() {
+    public boolean anexosLiberadosVazio() {
         return anexosLiberados.isEmpty();
     }
 
     /** O anexo descreve um produto específico e a atividade não combina com ele? */
-    boolean restringe(Candidata c) {
+    public boolean restringe(Candidata c) {
         return c.viaAnexo() && c.anexo() != null && ANEXOS_DESCRICAO_ESPECIFICA.contains(c.anexo())
                 && !anexosLiberados.contains(c.anexo());
     }

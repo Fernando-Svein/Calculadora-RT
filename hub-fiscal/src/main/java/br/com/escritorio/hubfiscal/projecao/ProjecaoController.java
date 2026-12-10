@@ -153,6 +153,8 @@ public class ProjecaoController {
         e.put("municipio", d.municipio);
         r.put("empresa", e);
         // matriz primeiro, depois as filiais com mais notas
+        r.put("notasSaida", d.estabelecimentos.values().stream().mapToInt(x -> x.notasEmitidas).sum());
+        r.put("notasEntrada", d.estabelecimentos.values().stream().mapToInt(x -> x.notasRecebidas).sum());
         r.put("estabelecimentos", ProjecaoService.ordemEstabelecimentos(d).stream()
                 .map(x -> {
                     Map<String, Object> m = new LinkedHashMap<>();

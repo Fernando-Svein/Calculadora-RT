@@ -399,6 +399,15 @@ public class ImportacaoProjecao {
             d.avisos.add("Município da empresa não identificado: escolha-o na tela antes de calcular.");
         }
         avisoPisCofinsNotas(d);
+        int saidas = d.estabelecimentos.values().stream().mapToInt(e -> e.notasEmitidas).sum();
+        int entradas = d.estabelecimentos.values().stream().mapToInt(e -> e.notasRecebidas).sum();
+        if (d.documentosXml > 0 && saidas == 0) {
+            d.avisos.add("Nenhum XML de saída da empresa: ela foi identificada pela destinatária das notas de entrada. Confira o CNPJ "
+                    + "acima e envie os XMLs de saída (ou a EFD ICMS/IPI) para projetar as vendas.");
+        } else if (d.documentosXml > 0 && entradas == 0 && d.grupos.keySet().stream().noneMatch(g -> g.tipo() == Tipo.COMPRA)) {
+            d.avisos.add("Nenhum XML de entrada (notas de compra recebidas pela empresa): sem eles, o crédito das compras não é "
+                    + "estimado. Envie as notas de entrada do mesmo período, soltas ou em ZIP/RAR, junto com as de saída.");
+        }
         return d;
     }
 
@@ -444,16 +453,38 @@ public class ImportacaoProjecao {
             throw new ErroNegocio(sb.substring(0, sb.length() - 2) + ".");
         }
         if (raizes.isEmpty()) {
-            for (DocumentoFiscal d : l.documentos) {
-                for (String c : new String[] { d.emitenteCnpj, d.destinatarioCnpj }) {
-                    if (c != null && c.length() == 14) {
-                        raizes.merge(raiz(c), 1, Integer::sum);
-                        completo.putIfAbsent(raiz(c), c);
+            return empresaPelasNotas(l.documentos, completo);
+        }
+        return raizes.entrySet().stream().max(Map.Entry.comparingByValue()).map(e -> completo.get(e.getKey())).orElse(null);
+    }
+
+    /**
+     * Sem escrituração, a empresa do estudo sai das notas de saída: é quem emitiu e aparece em mais notas (ela está em
+     * todas: como emitente nas saídas e como destinatária nas entradas). Um fornecedor emite só as notas dele e não ganha
+     * da empresa, mesmo enviando mais notas que ela. Só com notas de entrada (nenhuma saída), a destinatária delas.
+     */
+    static String empresaPelasNotas(List<DocumentoFiscal> documentos, Map<String, String> completo) {
+        Map<String, Integer> presenca = new HashMap<>();
+        Map<String, Integer> emitidas = new HashMap<>();
+        for (DocumentoFiscal d : documentos) {
+            java.util.Set<String> naNota = new HashSet<>();
+            for (String c : new String[] { d.emitenteCnpj, d.destinatarioCnpj }) {
+                if (c != null && c.length() == 14) {
+                    naNota.add(raiz(c));
+                    if (!completo.containsKey(raiz(c)) || c.equals(d.emitenteCnpj)) {
+                        completo.put(raiz(c), c); // de preferência o CNPJ de quem emitiu (o estabelecimento da saída)
                     }
                 }
             }
+            naNota.forEach(r -> presenca.merge(r, 1, Integer::sum));
+            if (d.emitenteCnpj != null && d.emitenteCnpj.length() == 14) {
+                emitidas.merge(raiz(d.emitenteCnpj), 1, Integer::sum);
+            }
         }
-        return raizes.entrySet().stream().max(Map.Entry.comparingByValue()).map(e -> completo.get(e.getKey())).orElse(null);
+        // a empresa está em todas as notas; no empate (um fornecedor ou um cliente só), quem tem mais notas de saída
+        return presenca.entrySet().stream()
+                .max(Map.Entry.<String, Integer>comparingByValue().thenComparing(e -> emitidas.getOrDefault(e.getKey(), 0)))
+                .map(e -> completo.get(e.getKey())).orElse(null);
     }
 
     /** Registro 0000 (primeira linha) de SPED, ECD ou ECF; null se não houver CNPJ. */

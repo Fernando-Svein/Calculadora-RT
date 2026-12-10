@@ -98,6 +98,9 @@ public final class EstudoPdf {
             }
             oQueMuda();
             tributosAtuais();
+            if (!c.classificacoesVendas.isEmpty()) {
+                classificacoes();
+            }
             compras();
             conciliacao();
             despesas();
@@ -236,9 +239,20 @@ public final class EstudoPdf {
     private void compras() throws IOException {
         nova("Compras e créditos", "Notas de entrada (XML/SPED) | crédito calculado pela calculadora oficial");
         Mes t = c.total;
-        kpis(List.of(new String[] { "Base das compras", moeda(t.baseCompras), null },
-                new String[] { "CBS potencial (compras)", moeda(t.creditoComprasCbs.subtract(t.devolucaoCompraCbs)), null },
-                new String[] { "IBS potencial (compras)", moeda(t.creditoComprasIbs.subtract(t.devolucaoCompraIbs)), null }), 1);
+        if (c.semNotasDeCompra) {
+            kpis(List.of(new String[] { "Notas de compra", "não enviadas", "créditos não estimados" },
+                    new String[] { "Estorno de CBS", moeda(t.devolucaoCompraCbs.negate()), "devoluções de compra" },
+                    new String[] { "Estorno de IBS", moeda(t.devolucaoCompraIbs.negate()), "devoluções de compra" }), 0);
+            paragrafo("Nenhuma nota de compra (XML de entrada ou EFD ICMS/IPI) foi enviada: o crédito de IBS e CBS sobre as compras "
+                    + "não foi estimado, e a CBS e o IBS a recolher deste estudo ficam acima do que seriam. As devoluções de compra "
+                    + "emitidas pela empresa estornam o crédito da compra original e aparecem como valor negativo.", M, 12);
+        } else {
+            kpis(List.of(new String[] { "Base das compras", moeda(t.baseCompras), null },
+                    new String[] { "CBS potencial (compras)", moeda(t.creditoComprasCbs), t.devolucaoCompraCbs.signum() > 0
+                            ? "estorno de devoluções: " + moeda(t.devolucaoCompraCbs.negate()) : null },
+                    new String[] { "IBS potencial (compras)", moeda(t.creditoComprasIbs), t.devolucaoCompraIbs.signum() > 0
+                            ? "estorno de devoluções: " + moeda(t.devolucaoCompraIbs.negate()) : null }), 1);
+        }
         List<List<String>> l = new ArrayList<>();
         for (ResultadoProjecao.Linha x : c.porCategoria) {
             // despesas do balancete têm página própria e não entram na base das compras
@@ -302,14 +316,16 @@ public final class EstudoPdf {
         nova("Créditos potenciais por mês", "Compras, despesas e estoque | valores condicionados");
         List<List<String>> l = new ArrayList<>();
         for (Mes m : c.meses) {
-            l.add(List.of(nomeMes(m.mes), moeda(m.getCbsBruta()), moeda(m.creditoComprasCbs.subtract(m.devolucaoCompraCbs)),
+            l.add(List.of(nomeMes(m.mes), moeda(m.getCbsBruta()), creditoCompras(m), moeda(m.devolucaoCompraCbs.negate()),
                     moeda(m.creditoDespesasCbs), moeda(m.creditoEstoque)));
         }
         Mes t = c.total;
-        l.add(List.of("Total", moeda(t.getCbsBruta()), moeda(t.creditoComprasCbs.subtract(t.devolucaoCompraCbs)), moeda(t.creditoDespesasCbs),
+        l.add(List.of("Total", moeda(t.getCbsBruta()), creditoCompras(t), moeda(t.devolucaoCompraCbs.negate()), moeda(t.creditoDespesasCbs),
                 moeda(t.creditoEstoque)));
-        tabela(new String[] { "Mês", "CBS bruta", "Compras", "Despesas", "Estoque" }, new float[] { 1.2f, 1, 1, 1, 1 }, l, true);
-        nota("Total dos créditos de CBS do cenário: " + moeda(t.getCreditosCbs()) + ".");
+        tabela(new String[] { "Mês", "CBS bruta", "Compras", "Estorno (devol. compras)", "Despesas", "Estoque" },
+                new float[] { 1.2f, 1, 1, 1.2f, 1, 1 }, l, true);
+        nota("Total dos créditos de CBS do cenário (compras − estornos + despesas + estoque): " + moeda(t.getCreditosCbs()) + "."
+                + (c.semNotasDeCompra ? " Sem notas de compra no envio: o crédito das compras não foi estimado." : ""));
     }
 
     private void cbsMesAMes() throws IOException {
@@ -335,7 +351,10 @@ public final class EstudoPdf {
                 new String[] { "Diferença no cenário", moeda(t.diferenca), variacao(t) }), 2);
         List<List<String>> l = new ArrayList<>();
         l.add(List.of("PIS e Cofins / CBS bruta", moeda(t.pis.add(t.cofins)), moeda(t.getCbsBruta())));
-        l.add(List.of("Crédito: compras", "–", "− " + moeda(t.creditoComprasCbs.subtract(t.devolucaoCompraCbs))));
+        l.add(List.of("Crédito: compras", "–", c.semNotasDeCompra ? "não estimado" : "− " + moeda(t.creditoComprasCbs)));
+        if (t.devolucaoCompraCbs.signum() != 0) {
+            l.add(List.of("Estorno: devoluções de compra", "–", "+ " + moeda(t.devolucaoCompraCbs)));
+        }
         l.add(List.of("Crédito: despesas selecionadas", "–", "− " + moeda(t.creditoDespesasCbs)));
         l.add(List.of("Crédito: estoque", "–", "− " + moeda(t.creditoEstoque)));
         l.add(List.of("CBS a recolher", "–", moeda(t.cbsRecolher)));
@@ -344,6 +363,11 @@ public final class EstudoPdf {
         tabela(new String[] { "Composição", "Atual", "Cenário " + c.ano }, new float[] { 2.2f, 1, 1 }, l, true);
         nota("Não é previsão de imposto efetivo: validar estoque, despesas, estornos e créditos com o responsável fiscal."
                 + (c.substituiPisCofins ? "" : " Em 2026 a CBS e o IBS de teste não aumentam a carga."));
+    }
+
+    /** Crédito das compras do mês, ou "não estimado" sem notas de compra no envio. */
+    private String creditoCompras(Mes m) {
+        return c.semNotasDeCompra ? "não estimado" : moeda(m.creditoComprasCbs);
     }
 
     /** Matriz e filiais: o resultado de cada estabelecimento, com o município dele, e o consolidado da empresa no fim. */
@@ -362,6 +386,57 @@ public final class EstudoPdf {
                 "Carga no cenário", "Diferença" }, new float[] { 3f, 1, 1, 1, 1, 1, 1, 1 }, l, true);
         nota("Despesas do balancete e crédito do estoque são da empresa: entram só no consolidado. PIS e Cofins vêm da EFD "
                 + "Contribuições, que é centralizada na matriz. O detalhe mês a mês de cada estabelecimento está na planilha Excel.");
+    }
+
+    /** Vendas por classificação aplicada e os benefícios que ficaram para o contador confirmar. */
+    private void classificacoes() throws IOException {
+        nova("Vendas por classificação aplicada", "De onde vem cada redução de alíquota");
+        List<List<String>> l = new ArrayList<>();
+        java.math.BigDecimal total = java.math.BigDecimal.ZERO;
+        for (ResultadoProjecao.ClassificacaoVendas x : c.classificacoesVendas) {
+            l.add(List.of(x.cClassTrib(), x.tratamento() == null ? "" : x.tratamento(), x.origem(), String.valueOf(x.ncms()),
+                    moeda(x.base())));
+            total = total.add(x.base());
+        }
+        l.add(List.of("Total", "", "", "", moeda(total)));
+        tabela(new String[] { "cClassTrib", "Tratamento", "Origem da classificação", "NCMs", "Base de vendas" },
+                new float[] { 0.8f, 1.3f, 2.6f, 0.5f, 1.1f }, l, true);
+        nota("Ordem: a classificação da própria nota; sem ela, a que a empresa usa nas demais notas do mesmo NCM; sem nenhuma, "
+                + "a sugestão pelo NCM da tabela oficial, sem alíquota zero e só com benefício de anexo que combina com a atividade "
+                + "da empresa" + (c.atividadeEmpresa == null ? "" : " (" + c.atividadeEmpresa + ")") + ".");
+        if (!c.beneficiosNaoAplicados.isEmpty()) {
+            List<List<String>> b = new ArrayList<>();
+            java.math.BigDecimal soma = java.math.BigDecimal.ZERO;
+            for (ResultadoProjecao.BeneficioNaoAplicado x : c.beneficiosNaoAplicados) {
+                soma = soma.add(x.base());
+                if (b.size() < 12) {
+                    b.add(List.of(x.ncm(), x.cClassTrib() + " – " + x.tratamento(), x.aplicada(), motivoCurto(x.motivo()),
+                            moeda(x.base())));
+                }
+            }
+            tabela(new String[] { "NCM/NBS", "Benefício na tabela", "Aplicada", "Por que ficou fora", "Base de vendas" },
+                    new float[] { 0.8f, 1.3f, 0.7f, 2.9f, 1 }, b, false);
+            nota("Benefícios a confirmar: " + moeda(soma) + " de vendas de NCMs com redução ou alíquota zero na tabela oficial "
+                    + "ficaram com a classificação aplicada acima. Se o benefício valer para o produto, a carga projetada fica menor."
+                    + (c.beneficiosNaoAplicados.size() > 12 ? " Lista completa na planilha." : ""));
+        }
+    }
+
+    /** Motivo resumido para caber na célula (o texto inteiro fica na tela e na planilha). */
+    private static String motivoCurto(String m) {
+        if (m == null) {
+            return "";
+        }
+        if (m.startsWith("alíquota zero")) {
+            return "Alíquota zero: confirmar";
+        }
+        if (m.startsWith("o Anexo ")) {
+            return "Anexo " + m.substring(8, m.indexOf(' ', 8)) + " não combina com o CNAE";
+        }
+        if (m.startsWith("as notas")) {
+            return "Notas da empresa usam outra";
+        }
+        return m;
     }
 
     private void recusados() throws IOException {

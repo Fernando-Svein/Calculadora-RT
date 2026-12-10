@@ -35,6 +35,7 @@ public final class ProjecaoExcel {
                 }
             }
             categorias(p, r);
+            classificacoes(p, r);
             despesas(p, r);
             recusados(p, r);
             fora(p, r);
@@ -60,7 +61,10 @@ public final class ProjecaoExcel {
             Mes t = c.total;
             res.vazio().subtitulo(c.rotulo)
                     .par("CBS bruta (vendas − devoluções)", ProjecaoService.moeda(t.getCbsBruta()))
-                    .par("Créditos de CBS (compras, despesas e estoque)", ProjecaoService.moeda(t.getCreditosCbs()))
+                    .par("Crédito de CBS das compras", c.semNotasDeCompra ? "não estimado (nenhuma nota de compra enviada)"
+                            : ProjecaoService.moeda(t.creditoComprasCbs))
+                    .par("Estorno de CBS – devoluções de compra", ProjecaoService.moeda(t.devolucaoCompraCbs.negate()))
+                    .par("Créditos de CBS (compras − estornos + despesas + estoque)", ProjecaoService.moeda(t.getCreditosCbs()))
                     .par("CBS a recolher", ProjecaoService.moeda(t.cbsRecolher))
                     .par("IBS bruto / créditos / a recolher", ProjecaoService.moeda(t.getIbsBruto()) + " / "
                             + ProjecaoService.moeda(t.getCreditosIbs()) + " / " + ProjecaoService.moeda(t.ibsRecolher))
@@ -117,7 +121,7 @@ public final class ProjecaoExcel {
     private static void mensal(Planilha p, Cenario c, String aba) {
         List<Coluna> cols = List.of(Coluna.texto("Mês projetado", 12), Coluna.texto("Mês do histórico", 12),
                 Coluna.moeda("PIS"), Coluna.moeda("Cofins"), Coluna.moeda("ICMS"), Coluna.moeda("Carga atual"),
-                Coluna.moeda("Base das vendas"), Coluna.moeda("CBS bruta"), Coluna.moeda("Crédito CBS compras"),
+                Coluna.moeda("Base das vendas"), Coluna.moeda("CBS bruta"), Coluna.moeda("Crédito CBS compras"), Coluna.moeda("Estorno CBS – devolução de compras"),
                 Coluna.moeda("Crédito CBS despesas"), Coluna.moeda("Crédito CBS estoque"), Coluna.moeda("CBS a recolher"),
                 Coluna.moeda("IBS bruto"), Coluna.moeda("Créditos IBS"), Coluna.moeda("IBS a recolher"),
                 Coluna.moeda("Carga no cenário"), Coluna.moeda("Diferença"));
@@ -140,7 +144,7 @@ public final class ProjecaoExcel {
         cols.add(Coluna.texto("Estabelecimento", 44));
         cols.addAll(List.of(Coluna.texto("Mês projetado", 12), Coluna.texto("Mês do histórico", 12),
                 Coluna.moeda("PIS"), Coluna.moeda("Cofins"), Coluna.moeda("ICMS"), Coluna.moeda("Carga atual"),
-                Coluna.moeda("Base das vendas"), Coluna.moeda("CBS bruta"), Coluna.moeda("Crédito CBS compras"),
+                Coluna.moeda("Base das vendas"), Coluna.moeda("CBS bruta"), Coluna.moeda("Crédito CBS compras"), Coluna.moeda("Estorno CBS – devolução de compras"),
                 Coluna.moeda("Crédito CBS despesas"), Coluna.moeda("Crédito CBS estoque"), Coluna.moeda("CBS a recolher"),
                 Coluna.moeda("IBS bruto"), Coluna.moeda("Créditos IBS"), Coluna.moeda("IBS a recolher"),
                 Coluna.moeda("Carga no cenário"), Coluna.moeda("Diferença")));
@@ -168,7 +172,7 @@ public final class ProjecaoExcel {
 
     private static Object[] linha(String mes, String origem, Mes m) {
         return new Object[] { mes, origem, m.pis, m.cofins, m.icms, m.cargaAtual, m.baseVendas, m.getCbsBruta(),
-                m.creditoComprasCbs.subtract(m.devolucaoCompraCbs), m.creditoDespesasCbs, m.creditoEstoque, m.cbsRecolher,
+                m.creditoComprasCbs, m.devolucaoCompraCbs.negate(), m.creditoDespesasCbs, m.creditoEstoque, m.cbsRecolher,
                 m.getIbsBruto(), m.getCreditosIbs(), m.ibsRecolher, m.cargaCenario, m.diferenca };
     }
 
@@ -181,6 +185,35 @@ public final class ProjecaoExcel {
                     l.ibs() }));
         }
         p.abaTabela("Por categoria", cols, linhas, -1, 1);
+    }
+
+    /** Vendas por classificação aplicada e benefícios a confirmar (fora do cálculo). */
+    private static void classificacoes(Planilha p, ResultadoProjecao r) {
+        List<Coluna> cols = List.of(Coluna.texto("Cenário", 34), Coluna.texto("cClassTrib", 10), Coluna.textoLongo("Descrição", 50),
+                Coluna.texto("Tratamento", 22), Coluna.texto("Origem da classificação", 44), Coluna.numero("NCMs"),
+                Coluna.moeda("Base de vendas"));
+        List<Object[]> linhas = new ArrayList<>();
+        for (Cenario c : r.cenarios) {
+            c.classificacoesVendas.forEach(x -> linhas.add(new Object[] { c.rotulo, x.cClassTrib(), x.descricao(), x.tratamento(),
+                    x.origem(), x.ncms(), x.base() }));
+        }
+        if (linhas.isEmpty()) {
+            linhas.add(new Object[] { "Nenhuma venda com NCM/NBS no envio." });
+        }
+        p.abaTabela("Vendas por classificação", cols, linhas, -1, 1);
+
+        List<Coluna> colsB = List.of(Coluna.texto("Cenário", 34), Coluna.texto("NCM/NBS", 12), Coluna.texto("Benefício (cClassTrib)", 14),
+                Coluna.texto("Tratamento", 22), Coluna.texto("Aplicada", 10), Coluna.textoLongo("Por que ficou fora", 70),
+                Coluna.moeda("Base de vendas"));
+        List<Object[]> lb = new ArrayList<>();
+        for (Cenario c : r.cenarios) {
+            c.beneficiosNaoAplicados.forEach(x -> lb.add(new Object[] { c.rotulo, x.ncm(), x.cClassTrib(), x.tratamento(), x.aplicada(),
+                    x.motivo(), x.base() }));
+        }
+        if (lb.isEmpty()) {
+            lb.add(new Object[] { "Nenhum benefício da tabela oficial ficou fora do cálculo." });
+        }
+        p.abaTabela("Benefícios a confirmar", colsB, lb, -1, 1);
     }
 
     private static void despesas(Planilha p, ResultadoProjecao r) {

@@ -47,6 +47,12 @@ nome, CNPJ ou dado de cliente.
   - só entram as saídas da empresa escolhida;
   - nos anexos de descrição específica da LC 214/2025 (IV, V, VI, IX, X, XII, XIII), o benefício só vira sugestão se o
     CNAE principal da empresa combinar (`classificacao/PerfilAtividade`). Senão a sugestão é 000001 e o status é Revisar.
+- **Classificação na projeção** (`ProjecaoService.classificacao`):
+  - ordem: a cClassTrib da própria nota; sem ela, a predominante nas demais notas do mesmo NCM (mesmo NCM, mesmo
+    tratamento); sem nenhuma, a sugestão pelo NCM; senão 000001;
+  - nas saídas, a sugestão nunca é alíquota zero nem benefício condicional, e os anexos de descrição específica seguem a
+    mesma regra do CNAE da classificação (`PerfilAtividade`); empresa sem cadastro = sem CNAE = sem esses benefícios;
+  - o estudo mostra as vendas por classificação aplicada e os "Benefícios a confirmar" (tela, PDF e Excel).
 - **"Aceita – NCM compatível"**: a calculadora oficial confere só o NCM, não a descrição do produto.
 - **Planilha do ERP**: as colunas seguem a ordem pedida pelo usuário (ver `ParametrizacaoExcel`).
 - **ZIP**: os nomes em CP850 (ZIP feito pelo Windows) são aceitos (`ImportacaoService.abrirZip`).

@@ -63,10 +63,10 @@ public class ClassificacaoService {
     }
 
     /** Perfil de atividade de uma empresa do lote e o CNAE de onde veio. */
-    record PerfilEmpresa(PerfilAtividade perfil, String cnae, String descricaoCnae) {
+    public record PerfilEmpresa(PerfilAtividade perfil, String cnae, String descricaoCnae) {
 
         /** "Material de construção / ferragens (CNAE 4744-0/99 – Comércio varejista de ...)". */
-        String texto() {
+        public String texto() {
             String c = PerfilAtividade.formatarCnae(cnae);
             return perfil.rotulo() + (c == null ? "" : " (CNAE " + c
                     + (descricaoCnae == null || descricaoCnae.isBlank() ? "" : " – " + descricaoCnae) + ")");
@@ -77,7 +77,7 @@ public class ClassificacaoService {
      * Perfil pelo CNAE principal do cadastro de empresas (o próprio CNPJ ou, para filial não cadastrada, outra
      * empresa da mesma raiz). Empresa fora do cadastro ou sem a consulta de CNPJ: {@link PerfilAtividade#SEM_CNAE}.
      */
-    PerfilEmpresa perfil(String cnpj) {
+    public PerfilEmpresa perfil(String cnpj) {
         String c = EmpresaService.normalizarCnpj(cnpj);
         if (c == null || c.isEmpty()) {
             return new PerfilEmpresa(PerfilAtividade.SEM_CNAE, null, null);

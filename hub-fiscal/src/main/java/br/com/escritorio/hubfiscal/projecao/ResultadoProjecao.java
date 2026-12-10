@@ -75,6 +75,21 @@ public class ResultadoProjecao {
     }
 
     /**
+     * Base de vendas por classificação aplicada (cClassTrib), para o contador ver de onde vem cada redução.
+     *
+     * @param tratamento "Alíquota cheia", "Redução 60%", "Alíquota zero"...
+     * @param origem     de onde veio a classificação (a da nota, a das demais notas do NCM, a sugestão pelo NCM...)
+     */
+    public record ClassificacaoVendas(String cClassTrib, String descricao, String tratamento, String origem, int ncms,
+            BigDecimal base) {
+    }
+
+    /** Benefício da tabela oficial para o NCM que a projeção não aplicou sozinha (fica para o contador confirmar). */
+    public record BeneficioNaoAplicado(String ncm, String cClassTrib, String tratamento, String motivo, String aplicada,
+            BigDecimal base) {
+    }
+
+    /**
      * Resultado de um estabelecimento (matriz ou filial), com o movimento dele: vendas, compras e devoluções calculadas
      * com o município dele, e a carga atual das apurações dele (ICMS da EFD ICMS/IPI do estabelecimento; PIS e Cofins
      * da EFD Contribuições, que é centralizada na matriz). Despesas do balancete e crédito do estoque são da empresa:
@@ -121,7 +136,15 @@ public class ResultadoProjecao {
         public final List<Rejeitado> rejeitados = new ArrayList<>();
         public BigDecimal baseRejeitada = BigDecimal.ZERO;
         public final List<DespesaUsada> despesas = new ArrayList<>();
+        /** Vendas por classificação aplicada (maior base primeiro). */
+        public final List<ClassificacaoVendas> classificacoesVendas = new ArrayList<>();
+        /** Benefícios possíveis pelo NCM que não entraram no cálculo (alíquota zero, CNAE, notas com outra classificação). */
+        public final List<BeneficioNaoAplicado> beneficiosNaoAplicados = new ArrayList<>();
+        /** Atividade da empresa (CNAE principal) usada para os anexos de descrição específica. */
+        public String atividadeEmpresa;
         public BigDecimal comprasSimples = BigDecimal.ZERO;
+        /** Nenhuma nota de compra no envio: créditos das compras não estimados (a carga do cenário fica acima do real). */
+        public boolean semNotasDeCompra;
         public int chamadas;
         public int itensCalculados;
         public final List<String> avisos = new ArrayList<>();

@@ -39,6 +39,19 @@ class InfraTest {
     }
 
     @Test
+    void renovarTiraOResultadoDaFrenteDoDescarte() {
+        ResultadoStore store = new ResultadoStore(props(2, 2));
+        String envio = store.guardar("ENVIO", 1);
+        String a = store.guardar("A", 1);
+        store.renovar(envio, 1);
+        store.renovar(a, 2); // de outro usuário: não faz nada
+        String b = store.guardar("B", 1);
+        assertEquals("ENVIO", store.obter(envio, String.class, 1), "renovado, o envio não é o mais antigo");
+        assertThrows(ErroNegocio.class, () -> store.obter(a, String.class, 1));
+        assertEquals("B", store.obter(b, String.class, 1));
+    }
+
+    @Test
     void filaSeguraOSegundoLoteEMostraOAndamento() throws Exception {
         FilaLotes fila = new FilaLotes(props(1, 5));
         CountDownLatch dentro = new CountDownLatch(1);

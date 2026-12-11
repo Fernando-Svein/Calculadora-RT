@@ -89,7 +89,7 @@
           <span class="sutil" data-st role="status" aria-live="polite"></span></div>
         <div class="progresso" hidden><div></div></div>
       </div>
-      <div data-revisao></div><div data-resultado></div>`;
+      <div data-empresas></div><div data-revisao></div><div data-resultado></div>`;
     const up = comp.upload(el.querySelector('[data-up]'), {
       aceita: '.txt,.xml,.zip,.rar,.pdf,.TXT,.XML,.ZIP,.RAR,.PDF',
       titulo: 'Arraste os arquivos aqui ou clique para selecionar',
@@ -99,6 +99,7 @@
     const st = el.querySelector('[data-st]');
     const barra = el.querySelector('.progresso');
     const revisao = el.querySelector('[data-revisao]');
+    const empresas = el.querySelector('[data-empresas]');
     const resultado = el.querySelector('[data-resultado]');
 
     el.querySelector('[data-ler]').onclick = async (e) => {
@@ -113,6 +114,7 @@
       st.textContent = 'Enviando arquivos...';
       revisao.innerHTML = '';
       resultado.innerHTML = '';
+      empresas.innerHTML = '';
       const tarefa = novaTarefa();
       let parar = () => {};
       const r = await comp.enviarComProgresso(`/hub/projecao/importar?tarefa=${encodeURIComponent(tarefa)}`, fd, (p) => {
@@ -124,6 +126,7 @@
       barra.hidden = true;
       st.textContent = '';
       if (!r.ok) { revisao.innerHTML = Hub.problema(r, 'Não foi possível ler os arquivos'); return; }
+      if (r.data.empresas) { mostrarEmpresas(empresas, revisao, resultado, r.data); return; }
       gravarSessao(CHAVE_IMPORTACAO, r.data.id);
       gravarSessao(CHAVE_RESULTADO, null);
       mostrarRevisao(revisao, resultado, r.data);
@@ -150,6 +153,39 @@
         }
       })();
     }
+  }
+
+  // ------------------------------------------------------------------ várias empresas no envio
+
+  /**
+   * Envio com arquivos de várias empresas: o hub leu tudo uma vez e separou por empresa (raiz do CNPJ). O escritório
+   * escolhe qual estudar; para estudar outra, escolhe de novo, sem reenviar os arquivos.
+   */
+  function mostrarEmpresas(alvo, revisao, resultado, dados) {
+    const linhas = dados.empresas.map((e) => `<tr>
+        <td><code>${esc(fmt.cnpj(e.cnpj))}</code></td><td>${esc(e.nome || '–')}</td><td>${esc(e.uf || '–')}</td>
+        <td class="num">${fmt.num(e.estabelecimentos)}</td><td class="num">${fmt.num(e.notasSaida)}</td>
+        <td class="num">${fmt.num(e.notasEntrada)}</td><td class="num">${fmt.num(e.escrituracoes)}</td>
+        <td><button class="btn btn-peq" type="button" data-empresa="${e.indice}">Estudar esta empresa</button></td></tr>`).join('');
+    alvo.innerHTML = `<div class="card"><div class="card-cab"><h3>Empresas nos arquivos</h3></div>
+        <p class="sutil u-m-0-0-12">O envio tem arquivos de ${dados.empresas.length} empresas. A projeção é de uma empresa por vez
+          (matriz e filiais juntas): escolha qual estudar. Para estudar outra, é só escolher aqui de novo, sem reenviar os arquivos.</p>
+        <div class="tabela-wrap"><table class="tab"><thead><tr><th>CNPJ</th><th>Nome</th><th>UF</th><th class="num">Estabelecimentos</th>
+          <th class="num">Notas emitidas</th><th class="num">Notas recebidas</th><th class="num">SPED/ECD/ECF</th><th></th></tr></thead>
+          <tbody>${linhas}</tbody></table></div></div>`;
+    alvo.querySelectorAll('[data-empresa]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        alvo.querySelectorAll('[data-empresa]').forEach((x) => { x.disabled = true; x.classList.toggle('btn-sec', x !== b); });
+        revisao.innerHTML = '';
+        resultado.innerHTML = '';
+        const r = await Hub.api.post(`/hub/projecao/${encodeURIComponent(dados.envio)}/empresa/${b.dataset.empresa}`);
+        alvo.querySelectorAll('[data-empresa]').forEach((x) => { x.disabled = false; });
+        if (!r.ok) { revisao.innerHTML = Hub.problema(r, 'Não foi possível abrir a empresa'); return; }
+        gravarSessao(CHAVE_IMPORTACAO, r.data.id);
+        gravarSessao(CHAVE_RESULTADO, null);
+        mostrarRevisao(revisao, resultado, r.data);
+      });
+    });
   }
 
   // ------------------------------------------------------------------ revisão
@@ -260,7 +296,9 @@
       <div class="linha u-mt-14"><button class="btn" type="button" data-calc>Calcular na calculadora oficial</button>
         <span class="sutil" data-st-calc role="status" aria-live="polite"></span></div>
       <div class="progresso" data-barra-calc hidden><div></div></div>
-      <details class="u-mt-12"><summary>Arquivos lidos (${Object.keys(d.arquivos || {}).length})</summary><ul>
+      <details class="u-mt-12"><summary>Arquivos lidos (${fmt.num(d.arquivosTotal || Object.keys(d.arquivos || {}).length)})</summary>
+        ${d.arquivosTotal > Object.keys(d.arquivos || {}).length ? `<p class="sutil">Mostrando ${fmt.num(Object.keys(d.arquivos).length)} de
+          ${fmt.num(d.arquivosTotal)}: primeiro os que pedem atenção (ignorados, cancelados, de outra empresa), depois as notas lidas.</p>` : ''}<ul>
         ${Object.entries(d.arquivos || {}).map(([k, v]) => `<li><code>${esc(k)}</code> – ${esc(v)}</li>`).join('')}</ul></details>
       ${Object.keys(d.foraPorCfop || {}).length ? `<details><summary>Fora da projeção (remessas, transferências, bonificações...)</summary><ul>
         ${Object.entries(d.foraPorCfop).map(([k, v]) => `<li>CFOP ${esc(k)}: ${fmt.moeda(v)}</li>`).join('')}</ul></details>` : ''}

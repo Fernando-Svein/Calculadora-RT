@@ -68,7 +68,10 @@ nome, CNPJ ou dado de cliente.
   - o resultado sai por estabelecimento (`ResultadoProjecao.PorEstabelecimento`) e consolidado, na tela, no PDF e no
     Excel;
   - a matriz usa o município escolhido na tela; as filiais usam o próprio município;
-  - despesas do balancete e crédito do estoque entram só no consolidado.
+  - despesas do balancete e crédito do estoque entram só no consolidado;
+  - envio com várias empresas (raízes de CNPJ das escriturações): `ImportacaoProjecao.importarEmpresas` lê tudo uma vez
+    e separa por empresa; a tela lista e o escritório escolhe (`POST /hub/projecao/{envio}/empresa/{indice}`), sem
+    reenviar. PDF sem CNPJ fica fora nesse caso.
 - **PIS/Cofins sem a EFD Contribuições** (`DadosProjecao.PisCofinsNotas`):
   - o regime sai da alíquota das notas (pPIS 0,65 = cumulativo; 1,65 = não cumulativo);
   - no cumulativo, a carga atual é o destacado nas vendas menos 0,65% e 3% da base das devoluções;

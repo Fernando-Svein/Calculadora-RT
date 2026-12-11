@@ -80,11 +80,55 @@ public class ProjecaoController {
             @RequestParam(required = false) String tarefa, @AuthenticationPrincipal UsuarioSessao usuario) {
         return fila.executar(usuario.id(), tarefa, andamento -> {
             andamento.etapa("Lendo os arquivos", 0);
-            DadosProjecao d = importacao.importar(arquivos, andamento);
-            d.geradoEm = Valores.dataHoraGeracao();
-            d.id = store.guardar(d, usuario.id());
-            return resumo(d);
+            List<DadosProjecao> empresas = importacao.importarEmpresas(arquivos, andamento);
+            String geradoEm = Valores.dataHoraGeracao();
+            empresas.forEach(d -> d.geradoEm = geradoEm);
+            if (empresas.size() == 1) {
+                DadosProjecao d = empresas.get(0);
+                d.id = store.guardar(d, usuario.id());
+                return resumo(d);
+            }
+            // várias empresas: um registro só no armazenamento (o limite por usuário é de poucos resultados); a escolhida
+            // vira uma importação comum em /{envio}/empresa/{indice}
+            String envio = store.guardar(new EmpresasDoEnvio(empresas), usuario.id());
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("envio", envio);
+            List<Map<String, Object>> lista = new java.util.ArrayList<>();
+            for (int i = 0; i < empresas.size(); i++) {
+                DadosProjecao d = empresas.get(i);
+                Map<String, Object> e = new LinkedHashMap<>();
+                e.put("indice", i);
+                e.put("cnpj", d.empresaCnpj);
+                e.put("nome", d.empresaNome);
+                e.put("uf", d.uf);
+                e.put("notasSaida", d.estabelecimentos.values().stream().mapToInt(x -> x.notasEmitidas).sum());
+                e.put("notasEntrada", d.estabelecimentos.values().stream().mapToInt(x -> x.notasRecebidas).sum());
+                e.put("escrituracoes", d.estabelecimentos.values().stream().mapToInt(x -> x.escrituracoes).sum());
+                e.put("estabelecimentos", d.estabelecimentos.size());
+                lista.add(e);
+            }
+            r.put("empresas", lista);
+            return r;
         });
+    }
+
+    /** Empresas lidas num envio com arquivos de várias empresas (cada uma com os próprios dados). */
+    record EmpresasDoEnvio(List<DadosProjecao> empresas) {
+    }
+
+    /** Escolhe uma empresa do envio: devolve a revisão dela, como se os arquivos fossem só dela. */
+    @PostMapping("/{envio}/empresa/{indice}")
+    public Map<String, Object> escolherEmpresa(@PathVariable String envio, @PathVariable int indice,
+            @AuthenticationPrincipal UsuarioSessao usuario) {
+        List<DadosProjecao> empresas = store.obter(envio, EmpresasDoEnvio.class, usuario.id()).empresas();
+        if (indice < 0 || indice >= empresas.size()) {
+            throw new br.com.escritorio.hubfiscal.config.ErroHandler.ErroNegocio("Empresa não encontrada no envio.");
+        }
+        DadosProjecao d = empresas.get(indice);
+        // renova antes de gravar: senão a gravação podia descartar o envio (o mais antigo) e a próxima escolha falhava
+        store.renovar(envio, usuario.id());
+        d.id = store.guardar(d, usuario.id());
+        return resumo(d);
     }
 
     /** Resumo da importação (reabre a revisão sem reenviar os arquivos). */
@@ -141,6 +185,32 @@ public class ProjecaoController {
     }
 
     // ------------------------------------------------------------------ resumo para a tela
+
+    /** Linhas da lista "Arquivos lidos" enviadas à tela (envios de NFC-e têm centenas de milhares de notas). */
+    static final int ARQUIVOS_NA_TELA = 1000;
+
+    /**
+     * Até {@link #ARQUIVOS_NA_TELA} linhas da lista de arquivos, primeiro as que pedem atenção (ignorados, cancelados,
+     * de outra empresa...) e depois as notas lidas normalmente ("emitida/recebida pela empresa"). O total vai à parte.
+     */
+    static Map<String, String> arquivosParaTela(Map<String, String> arquivos) {
+        if (arquivos.size() <= ARQUIVOS_NA_TELA) {
+            return arquivos;
+        }
+        Map<String, String> r = new LinkedHashMap<>();
+        for (boolean rotina : new boolean[] { false, true }) {
+            for (Map.Entry<String, String> e : arquivos.entrySet()) {
+                if (r.size() >= ARQUIVOS_NA_TELA) {
+                    return r;
+                }
+                boolean lida = e.getValue() != null && e.getValue().contains(" pela empresa, ");
+                if (lida == rotina) {
+                    r.put(e.getKey(), e.getValue());
+                }
+            }
+        }
+        return r;
+    }
 
     static Map<String, Object> resumo(DadosProjecao d) {
         Map<String, Object> r = new LinkedHashMap<>();
@@ -291,7 +361,8 @@ public class ProjecaoController {
         }
         r.put("estoques", estoques);
         r.put("foraPorCfop", d.foraPorCfop);
-        r.put("arquivos", d.arquivos);
+        r.put("arquivos", arquivosParaTela(d.arquivos));
+        r.put("arquivosTotal", d.arquivos.size());
         r.put("avisos", d.avisos);
         long vendas = d.grupos.keySet().stream().filter(g -> g.tipo() == Tipo.VENDA).count();
         r.put("temMovimento", vendas > 0);

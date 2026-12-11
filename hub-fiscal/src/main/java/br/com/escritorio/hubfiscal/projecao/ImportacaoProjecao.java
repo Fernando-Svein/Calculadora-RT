@@ -60,8 +60,14 @@ public class ImportacaoProjecao {
     private static final Logger log = LoggerFactory.getLogger(ImportacaoProjecao.class);
     private static final long LIMITE_TOTAL = 6L * 1024 * 1024 * 1024; // 6 GB descompactados
     private static final long LIMITE_POR_ARQUIVO = 300L * 1024 * 1024;
-    private static final int LIMITE_ARQUIVOS = 200_000;
+    /**
+     * Arquivos (notas) por envio. As notas lidas ficam na memória até o fim da leitura (~1,9 KB por NFC-e compactada,
+     * medido): 500 mil cabem com folga no hub de 2 GB. Postos e lojas com NFC-e passam de 200 mil notas no ano.
+     */
+    private static final int LIMITE_ARQUIVOS = 500_000;
     private static final String CNPJ = SpedParser.CNPJ;
+    /** Arquivo de dentro do ZIP/RAR até este tamanho é lido da memória, sem temporário em disco (ver Leitura). */
+    static final int EM_MEMORIA = 1024 * 1024;
 
     /**
      * Arquivo a ler depois dos XMLs: SPED fiscal, escrituração contábil ou PDF. Nada dele fica na memória: o SPED é
@@ -82,6 +88,8 @@ public class ImportacaoProjecao {
         final List<DocumentoFiscal> documentos = new ArrayList<>();
         final List<Pendente> pendentes = new ArrayList<>();
         final Set<String> canceladas = new HashSet<>();
+        /** Uma instância por texto repetido nas notas (ver {@link DocumentoFiscal#compactar}). */
+        final Map<String, String> textos = new HashMap<>();
         /** Arquivos tirados dos ZIPs e PDFs gravados em disco: apagados no fim da leitura. */
         final List<Path> temporarios = new ArrayList<>();
         Andamento andamento;
@@ -91,12 +99,34 @@ public class ImportacaoProjecao {
         void contar(long n) {
             bytes += n;
             arquivos++;
-            if (bytes > LIMITE_TOTAL || arquivos > LIMITE_ARQUIVOS) {
-                throw new ErroNegocio("Volume de arquivos acima do limite (6 GB descompactados ou 200 mil arquivos). Divida o envio.");
+            if (bytes > LIMITE_TOTAL) {
+                throw new ErroNegocio("Os arquivos passam de 6 GB descompactados (ZIP/RAR abertos). Divida o envio: "
+                        + "por exemplo, uma empresa ou um período por vez.");
+            }
+            if (arquivos > LIMITE_ARQUIVOS) {
+                throw new ErroNegocio("O envio passa de 500 mil arquivos (cada XML dentro dos ZIP/RAR conta um). Divida o envio: "
+                        + "por exemplo, uma empresa ou um período por vez.");
             }
             if (andamento != null) {
                 andamento.consumir(n);
             }
+        }
+
+        /**
+         * Arquivo de dentro do ZIP/RAR: até {@link #EM_MEMORIA} (cada XML de nota) fica na memória e é lido dali; maior
+         * (SPED, PDF) vai para um temporário em disco. Antes, todo arquivo virava um temporário: um envio com 220 mil
+         * NFC-e gravava 220 mil arquivos no disco (no Windows, examinados um a um pelo antivírus) e levava mais de 10
+         * minutos.
+         *
+         * @return os bytes (arquivo pequeno) ou null; no segundo caso, {@code grande[0]} recebe o temporário
+         */
+        byte[] pequenoOuTemporario(InputStream in, Path[] grande) throws IOException {
+            byte[] inicio = in.readNBytes(EM_MEMORIA + 1);
+            if (inicio.length <= EM_MEMORIA) {
+                return inicio;
+            }
+            grande[0] = temporario(new java.io.SequenceInputStream(new java.io.ByteArrayInputStream(inicio), in));
+            return null;
         }
 
         /** Copia para um arquivo temporário, com o limite de 300 MB (proteção contra "zip bomb"). */
@@ -130,7 +160,25 @@ public class ImportacaoProjecao {
         }
     }
 
+    /** Uma empresa só (matriz e filiais): arquivos de mais de uma empresa são recusados. */
     public DadosProjecao importar(List<MultipartFile> arquivos, Andamento andamento) {
+        List<DadosProjecao> empresas = importarEmpresas(arquivos, andamento);
+        if (empresas.size() > 1) {
+            throw new ErroNegocio("Os arquivos são de " + empresas.size() + " empresas diferentes, e a projeção é de uma "
+                    + "empresa por vez (matriz e filiais juntas): " + String.join("; ", empresas.stream()
+                            .map(d -> EmpresaService.formatarCnpj(d.empresaCnpj) + (d.empresaNome == null ? "" : " " + d.empresaNome))
+                            .toList()) + ".");
+        }
+        return empresas.get(0);
+    }
+
+    /**
+     * Lê os arquivos uma vez e devolve os dados de cada empresa do envio (raiz do CNPJ das escriturações: matriz e
+     * filiais juntas). Com uma empresa só, a lista tem um item. Com várias, o escritório escolhe qual estudar sem
+     * reenviar os arquivos: cada escrituração e cada nota vão para a empresa a que pertencem (a nota entre duas
+     * empresas do envio entra nas duas: venda de uma, compra da outra).
+     */
+    public List<DadosProjecao> importarEmpresas(List<MultipartFile> arquivos, Andamento andamento) {
         if (arquivos == null || arquivos.isEmpty()) {
             throw new ErroNegocio("Nenhum arquivo enviado.");
         }
@@ -150,9 +198,21 @@ public class ImportacaoProjecao {
                     log.warn("Projeção: {} ilegível: {}", nome, e.toString());
                 }
             }
-            return consolidar(l);
+            return consolidarEmpresas(l);
         } finally {
             l.apagarTemporarios();
+        }
+    }
+
+    /** Arquivo de dentro de um ZIP/RAR: pequeno, lido da memória; grande, de um temporário em disco. */
+    private void processarDeDentro(Leitura l, String nome, InputStream in, int profundidade) throws IOException {
+        Path[] grande = new Path[1];
+        byte[] pequeno = l.pequenoOuTemporario(in, grande);
+        if (pequeno != null) {
+            processar(l, nome, () -> new java.io.ByteArrayInputStream(pequeno), pequeno.length, null, profundidade);
+        } else {
+            Path tmp = grande[0];
+            processar(l, nome, () -> Files.newInputStream(tmp), Files.size(tmp), tmp, profundidade);
         }
     }
 
@@ -180,9 +240,7 @@ public class ImportacaoProjecao {
                 ZipEntry e;
                 while ((e = zip.getNextEntry()) != null) {
                     if (!e.isDirectory()) {
-                        Path tmp = l.temporario(zip);
-                        processar(l, nome + "/" + e.getName(), () -> Files.newInputStream(tmp), Files.size(tmp), tmp,
-                                profundidade + 1);
+                        processarDeDentro(l, nome + "/" + e.getName(), zip, profundidade + 1);
                         n++;
                     }
                 }
@@ -199,13 +257,11 @@ public class ImportacaoProjecao {
             }
             ExtratorRar.Resultado r = ExtratorRar.extrair(fonte, LIMITE_TOTAL - l.bytes, LIMITE_ARQUIVOS - l.arquivos,
                     (n, arq) -> {
-                        // a pasta do RAR é apagada ao fim da extração: cada arquivo vai para um temporário da leitura
-                        Path tmp;
+                        // a pasta do RAR é apagada ao fim da extração: o arquivo fica na memória (pequeno) ou vai para
+                        // um temporário da leitura
                         try (InputStream in = Files.newInputStream(arq)) {
-                            tmp = l.temporario(in);
+                            processarDeDentro(l, nome + "/" + n, in, profundidade + 1);
                         }
-                        processar(l, nome + "/" + n, () -> Files.newInputStream(tmp), Files.size(tmp), tmp,
-                                profundidade + 1);
                     });
             if (r.aviso() != null) {
                 l.dados.avisos.add(nome + ": " + r.aviso());
@@ -235,6 +291,7 @@ public class ImportacaoProjecao {
         if (XmlFiscalParser.pareceXml(c)) {
             XmlFiscalParser.Leitura x = XmlFiscalParser.interpretar(nome, c);
             if (!x.documentos().isEmpty()) {
+                x.documentos().forEach(doc -> doc.compactar(l.textos));
                 l.documentos.addAll(x.documentos());
             } else {
                 if (x.chaveCancelada() != null) {
@@ -249,8 +306,8 @@ public class ImportacaoProjecao {
 
     // ------------------------------------------------------------------ consolidação
 
-    private DadosProjecao consolidar(Leitura l) {
-        DadosProjecao d = l.dados;
+    /** Uma consolidação por empresa do envio (raiz do CNPJ das escriturações). */
+    private List<DadosProjecao> consolidarEmpresas(Leitura l) {
         if (l.andamento != null) {
             l.andamento.etapa("Lendo os arquivos e agregando o movimento", 0);
         }
@@ -261,9 +318,79 @@ public class ImportacaoProjecao {
                 cabecalhos.put(p, c);
             }
         }
-        String empresa = empresa(l, cabecalhos);
+        Map<String, String> empresas = empresasDasEscrituracoes(l.pendentes, cabecalhos);
+        if (empresas.size() <= 1) {
+            String empresa = empresas.isEmpty() ? empresaPelasNotas(l.documentos, new HashMap<>()) : empresas.values().iterator().next();
+            return List.of(consolidar(l, l.dados, cabecalhos, empresa, Set.of()));
+        }
+        List<DadosProjecao> r = new ArrayList<>();
+        ErroNegocio primeiro = null;
+        for (String empresa : empresas.values()) {
+            DadosProjecao d = new DadosProjecao();
+            d.arquivos.putAll(l.dados.arquivos);
+            d.avisos.addAll(l.dados.avisos);
+            try {
+                r.add(consolidar(l, d, cabecalhos, empresa, empresas.keySet()));
+            } catch (ErroNegocio e) {
+                // empresa sem movimento nenhum (só um PDF ou escrituração vazia): fica fora da escolha
+                primeiro = primeiro == null ? e : primeiro;
+            }
+        }
+        if (r.isEmpty()) {
+            throw primeiro;
+        }
+        return r;
+    }
+
+    /**
+     * Empresas das escriturações (SPED, ECD, ECF), na ordem dos arquivos: raiz do CNPJ → CNPJ mostrado, de preferência o
+     * da matriz (0001).
+     */
+    static Map<String, String> empresasDasEscrituracoes(List<Pendente> pendentes, Map<Pendente, Cabecalho> cabecalhos) {
+        Map<String, String> r = new LinkedHashMap<>();
+        for (Pendente p : pendentes) {
+            Cabecalho cab = cabecalhos.get(p);
+            if (cab != null) {
+                String c = cab.cnpj();
+                if (!r.containsKey(raiz(c)) || c.startsWith("0001", 8)) {
+                    r.put(raiz(c), c);
+                }
+            }
+        }
+        return r;
+    }
+
+    /**
+     * @param raizesDoEnvio com mais de uma empresa no envio, as raízes de todas: as escriturações das outras e os PDFs
+     *                      (sem CNPJ) ficam fora, e as notas delas não contam como "entre terceiros"
+     */
+    private DadosProjecao consolidar(Leitura l, DadosProjecao d, Map<Pendente, Cabecalho> cabecalhos, String empresa,
+            Set<String> raizesDoEnvio) {
         d.empresaCnpj = empresa;
-        List<Pendente> pendentes = semRepetidas(l.pendentes, cabecalhos, d);
+        boolean variasEmpresas = raizesDoEnvio.size() > 1;
+        List<Pendente> daEmpresa = new ArrayList<>();
+        int pdfsSemEmpresa = 0;
+        for (Pendente p : l.pendentes) {
+            Cabecalho cab = cabecalhos.get(p);
+            if (!variasEmpresas) {
+                daEmpresa.add(p);
+            } else if (cab == null) {
+                pdfsSemEmpresa++;
+                d.arquivos.put(p.nome(), "Sem CNPJ no arquivo: com várias empresas no envio, não dá para saber de qual é "
+                        + "– envie-o junto só com os arquivos da empresa dele");
+            } else if (raiz(cab.cnpj()).equals(raiz(empresa))) {
+                daEmpresa.add(p);
+            } else {
+                d.arquivos.put(p.nome(), "Escrituração de outra empresa do envio (" + EmpresaService.formatarCnpj(cab.cnpj())
+                        + (cab.nome() == null ? "" : " " + cab.nome()) + ") – entra no estudo dela");
+            }
+        }
+        if (pdfsSemEmpresa > 0) {
+            d.avisos.add(pdfsSemEmpresa + " arquivo(s) sem CNPJ (PDF contábil) ficaram fora: com várias empresas no envio, "
+                    + "não dá para saber de qual são. Envie-os junto só com os arquivos da empresa deles.");
+        }
+        List<Pendente> pendentes = semRepetidas(daEmpresa, cabecalhos, d);
+        int deOutraEmpresa = 0;
 
         // 1) XMLs (uma vez por chave; canceladas por evento ficam fora)
         Set<String> chavesXml = new HashSet<>();
@@ -282,6 +409,12 @@ public class ImportacaoProjecao {
                 continue;
             }
             Boolean propria = papel(doc, empresa);
+            if (propria == null && variasEmpresas && (raizesDoEnvio.contains(raiz(doc.emitenteCnpj))
+                    || raizesDoEnvio.contains(raiz(doc.destinatarioCnpj)))) {
+                deOutraEmpresa++;
+                d.arquivos.put(doc.arquivo, doc.origem + " nº " + doc.numero + " – de outra empresa do envio, entra no estudo dela");
+                continue;
+            }
             if (propria == null) {
                 d.notasDeTerceiros++;
                 d.arquivos.put(doc.arquivo, doc.origem + " nº " + doc.numero + " – entre terceiros (a empresa não é emitente nem destinatária)");
@@ -304,6 +437,12 @@ public class ImportacaoProjecao {
 
         if (nfseCanceladas > 0) {
             d.avisos.add(nfseCanceladas + " NFS-e cancelada(s) ou substituída(s) ficaram fora da projeção (veja a lista de arquivos).");
+        }
+        if (deOutraEmpresa > 0) {
+            d.avisos.add("O envio tem arquivos de " + raizesDoEnvio.size() + " empresas: este estudo usa só os desta. "
+                    + deOutraEmpresa + " nota(s) das outras empresas ficaram de fora (cada empresa tem o próprio estudo).");
+        } else if (variasEmpresas) {
+            d.avisos.add("O envio tem arquivos de " + raizesDoEnvio.size() + " empresas: este estudo usa só os desta.");
         }
 
         // 2) SPEDs e escriturações contábeis
@@ -434,36 +573,6 @@ public class ImportacaoProjecao {
                     + "que o destacado nas vendas não desconta os créditos das compras. Envie a EFD Contribuições ou digite o valor das guias "
                     + "(o destacado aparece embaixo de cada mês só como referência).");
         }
-    }
-
-    /** Empresa analisada: CNPJ do SPED (ou da ECD/ECF); sem escrituração, o que mais aparece como emitente/destinatário. */
-    private static String empresa(Leitura l, Map<Pendente, Cabecalho> cabecalhos) {
-        Map<String, Integer> raizes = new LinkedHashMap<>();
-        Map<String, String> completo = new HashMap<>();
-        Map<String, String> nomes = new HashMap<>();
-        for (Pendente p : l.pendentes) {
-            Cabecalho cab = cabecalhos.get(p);
-            if (cab != null) {
-                String cnpj = cab.cnpj();
-                raizes.merge(raiz(cnpj), 1000, Integer::sum);
-                completo.putIfAbsent(raiz(cnpj), cnpj);
-                if (cab.nome() != null) {
-                    nomes.putIfAbsent(raiz(cnpj), cab.nome());
-                }
-            }
-        }
-        if (raizes.size() > 1) {
-            // escriturações de empresas diferentes (raiz do CNPJ): somar misturaria o movimento delas na mesma projeção
-            StringBuilder sb = new StringBuilder("Os arquivos são de " + raizes.size()
-                    + " empresas diferentes, e a projeção é de uma empresa por vez (matriz e filiais juntas). Envie só os arquivos de uma delas: ");
-            raizes.forEach((r, n) -> sb.append(EmpresaService.formatarCnpj(completo.get(r)))
-                    .append(nomes.containsKey(r) ? " " + nomes.get(r) : "").append(" (").append(n / 1000).append(" arquivo(s)); "));
-            throw new ErroNegocio(sb.substring(0, sb.length() - 2) + ".");
-        }
-        if (raizes.isEmpty()) {
-            return empresaPelasNotas(l.documentos, completo);
-        }
-        return raizes.entrySet().stream().max(Map.Entry.comparingByValue()).map(e -> completo.get(e.getKey())).orElse(null);
     }
 
     /**

@@ -52,6 +52,17 @@ public class ResultadoStore {
         return id;
     }
 
+    /**
+     * Passa o resultado para o fim da fila de descarte (e renova o prazo), como se tivesse acabado de ser gravado: o
+     * envio com várias empresas continua disponível enquanto o escritório estuda uma por uma.
+     */
+    public synchronized void renovar(String id, long dono) {
+        Entrada e = dados.get(id);
+        if (e != null && e.dono() == dono) {
+            dados.put(id, new Entrada(e.valor(), dono, Instant.now(), ++sequencia));
+        }
+    }
+
     public <T> T obter(String id, Class<T> tipo, long dono) {
         Entrada e = dados.get(id);
         // resultado de outro usuário responde igual a inexistente (não confirma que o id existe)

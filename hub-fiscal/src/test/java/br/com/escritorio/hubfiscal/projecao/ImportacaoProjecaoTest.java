@@ -3,6 +3,7 @@ package br.com.escritorio.hubfiscal.projecao;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -20,6 +21,8 @@ import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.web.multipart.MultipartFile;
+
+import br.com.escritorio.hubfiscal.config.ErroHandler.ErroNegocio;
 
 /**
  * Leitura dos arquivos da projeção (auditoria de 30/11/2026): escrituração repetida ou retificada conta uma vez, o
@@ -242,6 +245,50 @@ class ImportacaoProjecaoTest {
         assertEquals(CNPJ_MATRIZ, t.empresaCnpj);
         assertEquals(1, t.notasDeTerceiros);
         assertTrue(t.avisos.stream().anyMatch(a -> a.contains("Nenhum XML de entrada")), t.avisos.toString());
+    }
+
+    @Test
+    void envioComDuasEmpresasSeparaOsDadosDeCadaUma() {
+        String outra = "44555666000177";
+        String cliente = "99888777000166";
+        List<MultipartFile> arquivos = List.of(arquivo("a.txt", sped(CNPJ_MATRIZ, "0")), arquivo("b.txt", sped(outra, "0")),
+                nfe("a-para-b.xml", 1, CNPJ_MATRIZ, outra), nfe("b-para-cliente.xml", 2, outra, cliente));
+
+        List<DadosProjecao> empresas = new ImportacaoProjecao().importarEmpresas(arquivos, null);
+        assertEquals(2, empresas.size());
+        DadosProjecao a = empresas.get(0);
+        DadosProjecao b = empresas.get(1);
+        assertEquals(CNPJ_MATRIZ, a.empresaCnpj);
+        assertEquals(outra, b.empresaCnpj);
+
+        // A: o SPED dela e a venda para B; a nota de B para o cliente não é dela nem "entre terceiros"
+        igual("100500.00", janeiro(a).get("vendas"));
+        igual("18120.00", janeiro(a).get("icms"));
+        assertEquals(0, a.notasDeTerceiros);
+        assertTrue(a.arquivos.get("b.txt").startsWith("Escrituração de outra empresa do envio"), a.arquivos.toString());
+        assertTrue(a.avisos.stream().anyMatch(x -> x.startsWith("O envio tem arquivos de 2 empresas")), a.avisos.toString());
+
+        // B: o SPED dela, a venda ao cliente e a compra de A (a mesma nota é venda de A e compra de B)
+        igual("100500.00", janeiro(b).get("vendas"));
+        igual("500.00", janeiro(b).get("compras"));
+        igual("18120.00", janeiro(b).get("icms"));
+
+        // a importação de uma empresa só continua recusando o envio misturado
+        assertThrows(ErroNegocio.class, () -> new ImportacaoProjecao().importar(arquivos, null));
+    }
+
+    @Test
+    void listaDeArquivosNaTelaTemLimiteEMostraPrimeiroOQuePedeAtencao() {
+        Map<String, String> arquivos = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < 1500; i++) {
+            arquivos.put("nfce/" + i + ".xml", "NFC-e nº " + i + " – emitida pela empresa, 1 item(ns)");
+        }
+        arquivos.put("nfce/cancelada.xml", "NFC-e nº 9 – cancelada por evento – fora da projeção");
+        Map<String, String> tela = ProjecaoController.arquivosParaTela(arquivos);
+        assertEquals(ProjecaoController.ARQUIVOS_NA_TELA, tela.size());
+        assertEquals("nfce/cancelada.xml", tela.keySet().iterator().next(), "o que pede atenção vem primeiro");
+        Map<String, String> poucos = Map.of("a.xml", "x");
+        assertEquals(poucos, ProjecaoController.arquivosParaTela(poucos));
     }
 
     private static long temporarios(Path dir) throws IOException {

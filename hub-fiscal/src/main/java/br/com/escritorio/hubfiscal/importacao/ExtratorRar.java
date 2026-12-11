@@ -96,7 +96,7 @@ public final class ExtratorRar {
                 long[] uso = uso(pasta);
                 if (uso[0] > limiteBytes || uso[1] > limiteArquivos) {
                     p.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
-                    throw new ErroNegocio("Volume de arquivos acima do limite (2 GB ou 200 mil arquivos). Divida o envio.");
+                    throw new ErroNegocio("Volume de arquivos acima do limite (6 GB descompactados ou 200 mil arquivos). Divida o envio.");
                 }
                 if (System.currentTimeMillis() - inicio > TEMPO_MAXIMO_MS) {
                     p.destroyForcibly().waitFor(10, TimeUnit.SECONDS);
@@ -106,7 +106,7 @@ public final class ExtratorRar {
             }
             long[] uso = uso(pasta);
             if (uso[0] > limiteBytes || uso[1] > limiteArquivos) {
-                throw new ErroNegocio("Volume de arquivos acima do limite (2 GB ou 200 mil arquivos). Divida o envio.");
+                throw new ErroNegocio("Volume de arquivos acima do limite (6 GB descompactados ou 200 mil arquivos). Divida o envio.");
             }
             int codigo = interrompido != null ? -1 : p.exitValue();
             // 7-Zip: 1 = aviso (ex.: um arquivo não pôde ser gravado); 2 ou mais = erro

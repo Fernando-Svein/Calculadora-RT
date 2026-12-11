@@ -1,8 +1,11 @@
 package br.com.escritorio.hubfiscal.classificacao;
 
+import java.math.BigDecimal;
+import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import br.com.escritorio.hubfiscal.config.ErroHandler.ErroNegocio;
@@ -10,6 +13,7 @@ import br.com.escritorio.hubfiscal.empresa.EmpresaService;
 import br.com.escritorio.hubfiscal.importacao.DocumentoFiscal;
 import br.com.escritorio.hubfiscal.importacao.ImportacaoService.Importacao;
 import br.com.escritorio.hubfiscal.importacao.ItemFiscal;
+import br.com.escritorio.hubfiscal.importacao.SpedParser;
 import br.com.escritorio.hubfiscal.importacao.SpedParser.ResultadoSped;
 
 /**
@@ -69,6 +73,8 @@ final class FiltroSaidas {
         // códigos vendidos nos XMLs que ficaram (por contribuinte): o 0200 desses itens continua mesmo sem saída no SPED
         Set<String> vendidosXml = new HashSet<>();
         r.documentos.forEach(d -> d.itens.forEach(it -> vendidosXml.add(chave(it))));
+        Set<String> chavesXml = new HashSet<>();
+        r.documentos.forEach(d -> { if (d.chave != null) chavesXml.add(d.chave); });
         int movimentosEntrada = 0;
         int cadastroSoEntrada = 0;
         for (ResultadoSped s : imp.speds) {
@@ -99,7 +105,8 @@ final class FiltroSaidas {
                 }
             }
             r.speds.add(new ResultadoSped(s.tipo(), s.nome(), s.cnpj(), s.dataInicial(), s.dataFinal(), cadastro,
-                    movimentos, s.uf(), s.municipio(), s.incidenciaPisCofins(), s.avisos()));
+                    movimentos, s.uf(), s.municipio(), s.incidenciaPisCofins(), s.avisos(), s.saidasSemItens()));
+            avisarSaidasSemItens(r, s, chavesXml);
         }
         if (raiz != null && r.documentos.isEmpty() && r.speds.isEmpty()) {
             throw new ErroNegocio("Nenhuma nota de saída da empresa escolhida (CNPJ "
@@ -113,6 +120,26 @@ final class FiltroSaidas {
                     + " item(ns) do cadastro (0200) que só aparecem em entradas ficaram fora da classificação.");
         }
         return r;
+    }
+
+    /**
+     * Notas de saída do SPED sem itens (C170) e sem o XML no envio: o SPED não diz o produto vendido, então elas não
+     * entram na classificação. Sem este aviso, um SPED só com essas saídas dava "0 itens" sem explicação.
+     */
+    private static void avisarSaidasSemItens(Importacao r, ResultadoSped s, Set<String> chavesXml) {
+        List<SpedParser.SaidaSemItens> faltam = s.saidasSemItens().stream()
+                .filter(x -> x.chave() == null || !chavesXml.contains(x.chave())).toList();
+        if (faltam.isEmpty()) {
+            return;
+        }
+        BigDecimal total = faltam.stream().map(x -> x.valor() == null ? BigDecimal.ZERO : x.valor())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        String numeros = faltam.stream().limit(10).map(x -> x.numero() == null ? "s/n" : x.numero())
+                .collect(java.util.stream.Collectors.joining(", ")) + (faltam.size() > 10 ? "..." : "");
+        r.avisos.add(s.tipo() + ": " + faltam.size() + " nota(s) de saída sem os itens (C170), somando "
+                + NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR")).format(total) + " (nº " + numeros
+                + "). O SPED não informa os produtos vendidos nessas notas, por isso eles não entram na classificação. "
+                + "Envie os XMLs dessas notas junto com o SPED.");
     }
 
     /** Mesma regra do agregado: com CFOP, decide o CFOP; sem CFOP, o indicador de saída do registro. */

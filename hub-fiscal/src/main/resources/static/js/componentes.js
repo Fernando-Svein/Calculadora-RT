@@ -328,7 +328,7 @@
   }
 
   // ------------------------------------------------------------------ upload
-  const LIMITE_ENVIO = 600 * 1024 * 1024;
+  const LIMITE_ENVIO = 2000 * 1024 * 1024; // servidor aceita 2 GB (2.048 MB): folga para o cabeçalho de cada arquivo
   const LIMITE_ARQUIVO = 300 * 1024 * 1024;
   const LIMITE_QTDE = 990; // max-part-count 1000, com folga para os demais campos do formulário
 
@@ -386,7 +386,7 @@
       const total = arquivos.reduce((s, f) => s + f.size, 0);
       const grandes = arquivos.filter((f) => f.size > LIMITE_ARQUIVO);
       if (total > LIMITE_ENVIO) {
-        return `Os arquivos somam ${tamanho(total)}, e o limite é de ${tamanho(LIMITE_ENVIO)} por envio. Retire arquivos (por exemplo, `
+        return `Os arquivos somam ${tamanho(total)}, e o limite é de 2 GB por envio. Retire arquivos (por exemplo, `
           + 'meses fora dos últimos 12, arquivos repetidos ou recibos .REC) antes de enviar.';
       }
       if (grandes.length) {

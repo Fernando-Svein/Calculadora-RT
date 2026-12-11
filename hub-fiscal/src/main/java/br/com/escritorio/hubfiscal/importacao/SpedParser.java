@@ -47,11 +47,27 @@ public final class SpedParser {
      * @param incidenciaPisCofins EFD Contribuições, registro 0110 (COD_INC_TRIB): 1 = não cumulativo, 2 = cumulativo,
      *                          3 = ambos; null quando o arquivo não informa
      * @param avisos            problemas do arquivo que o usuário precisa saber (incompleto, valores fora do leiaute)
+     * @param saidasSemItens    notas de saída (C100, situação regular) sem itens C170 – comum na NF-e própria: o SPED
+     *                          não diz o produto vendido, só o XML
      */
     public record ResultadoSped(String tipo, String nome, String cnpj, String dataInicial, String dataFinal,
             List<ItemFiscal> cadastro, List<ItemFiscal> movimentos, String uf, Integer municipio,
-            String incidenciaPisCofins, List<String> avisos) {
+            String incidenciaPisCofins, List<String> avisos, List<SaidaSemItens> saidasSemItens) {
+
+        public ResultadoSped(String tipo, String nome, String cnpj, String dataInicial, String dataFinal,
+                List<ItemFiscal> cadastro, List<ItemFiscal> movimentos, String uf, Integer municipio,
+                String incidenciaPisCofins, List<String> avisos) {
+            this(tipo, nome, cnpj, dataInicial, dataFinal, cadastro, movimentos, uf, municipio, incidenciaPisCofins, avisos,
+                    List.of());
+        }
     }
+
+    /** Nota de saída do SPED sem itens: número, chave da NF-e (pode faltar) e valor do documento. */
+    public record SaidaSemItens(String numero, String chave, BigDecimal valor) {
+    }
+
+    /** Situações do C100 que são nota válida (regular, extemporânea, complementar, regime especial). */
+    private static final java.util.Set<String> SITUACAO_REGULAR = java.util.Set.of("00", "01", "06", "07", "08");
 
     /**
      * CNPJ no registro 0000: numérico ou alfanumérico (IN RFB 2.229/2024, a partir de julho de 2026) – 12 posições de
@@ -177,6 +193,8 @@ public final class SpedParser {
         Integer modeloDocumento = null; // modelo do documento corrente (C100); A100 e C400 não têm modelo numérico
         String operacaoDocumento = null; // IND_OPER do documento corrente: 0 = entrada, 1 = saída
         String chaveDocumento = null; // chave da NF-e do C100 corrente (evita contar a nota duas vezes com o XML)
+        SaidaSemItens saidaCorrente = null; // C100 de saída ainda sem C170
+        List<SaidaSemItens> saidasSemItens = new ArrayList<>();
 
         Map<String, String> textos = new HashMap<>(); // uma instância por texto repetido (código, unidade, CFOP)
         int[] foraDoLeiaute = { 0 }; // valores com ponto decimal (o leiaute usa vírgula)
@@ -196,6 +214,14 @@ public final class SpedParser {
                 String[] f = linha.split("\\|", -1);
                 if (f.length < 3) {
                     continue;
+                }
+                if (saidaCorrente != null && !f[1].equals("C170")) {
+                    // o C100 de saída terminou sem item (C170 vem logo depois do C100 e dos seus filhos C101–C116)
+                    if (f[1].equals("C100") || f[1].equals("A100") || f[1].equals("C400") || f[1].equals("C405")
+                            || f[1].equals("C425") || f[1].equals("A170")) {
+                        saidasSemItens.add(saidaCorrente);
+                        saidaCorrente = null;
+                    }
                 }
                 switch (f[1]) {
                     case "0000" -> {
@@ -235,6 +261,9 @@ public final class SpedParser {
                         modeloDocumento = Valores.inteiro(campo(f, 5));
                         operacaoDocumento = campo(f, 2);
                         chaveDocumento = campo(f, 9);
+                        if ("1".equals(operacaoDocumento) && SITUACAO_REGULAR.contains(campo(f, 6))) {
+                            saidaCorrente = new SaidaSemItens(campo(f, 8), chaveDocumento, decimalSped(campo(f, 12), new int[1]));
+                        }
                     }
                     case "A100" -> {
                         // |A100|IND_OPER|...: 0 = serviço contratado (entrada), 1 = serviço prestado (saída)
@@ -248,6 +277,7 @@ public final class SpedParser {
                         chaveDocumento = null;
                     }
                     case "C170" -> {
+                        saidaCorrente = null; // a nota tem itens
                         ItemFiscal it = novoItem("C170", cnpj, nome, modeloDocumento);
                         it.numeroItem = Valores.inteiro(campo(f, 2));
                         it.codigo = unico(textos, campo(f, 3));
@@ -284,6 +314,9 @@ public final class SpedParser {
                 }
             }
         }
+        if (saidaCorrente != null) {
+            saidasSemItens.add(saidaCorrente);
+        }
         // completa os movimentos com os dados do cadastro e marca a origem (o tipo só é conhecido após o 0000)
         for (ItemFiscal m : movimentos) {
             ItemFiscal c = cadastro.get(m.codigo);
@@ -310,7 +343,7 @@ public final class SpedParser {
                     + "vírgula (ex.: 100,50). Corrija o arquivo no sistema que o gerou e envie de novo.");
         }
         return new ResultadoSped(tipo, nome, cnpj, dtIni, dtFin, ordemCadastro, movimentos,
-                uf == null ? null : uf.toUpperCase(), municipio, incidencia, avisos);
+                uf == null ? null : uf.toUpperCase(), municipio, incidencia, avisos, saidasSemItens);
     }
 
     private static ItemFiscal novoItem(String registro, String cnpj, String nome, Integer modelo) {

@@ -134,6 +134,39 @@ class FiltroSaidasTest {
     }
 
     @Test
+    void saidaDoSpedSemItensEsemXmlAvisaEmVezDeSumirCalada() {
+        String chaveComXml = "21261011222333000181550010000000121000000012";
+        String sped = String.join("\n",
+                "|0000|020|0|01102026|31102026|EMPRESA TESTE|" + MATRIZ + "||MA|123|2105302|||A|1|",
+                "|0200|P1|PRODUTO|||UN|00|15111000|||||",
+                // saída sem itens, sem XML no envio: entra no aviso
+                "|C100|1|0|C1|55|00|1|11|21261011222333000181550010000000111000000011|14102026|14102026|253089,00|1|",
+                "|C110|4|observação|",
+                "|C190|000|6102|12,00|253089,00|253089,00|30370,68|0,00|0,00|0,00|0,00||",
+                // saída sem itens com o XML no envio: não avisa
+                "|C100|1|0|C1|55|00|1|12|" + chaveComXml + "|15102026|15102026|100,00|1|",
+                // saída cancelada: não avisa
+                "|C100|1|0|C1|55|02|1|13||16102026|16102026|||",
+                // saída com itens: não avisa
+                "|C100|1|0|C1|55|00|1|14||17102026|17102026|50,00|1|",
+                "|C170|1|P1||1|UN|50,00|0,00|0|000|6102|",
+                // entrada sem itens: não avisa
+                "|C100|0|1|F1|55|00|1|99||18102026|18102026|70,00|1|",
+                "|9999|10|");
+        Importacao imp = new Importacao();
+        imp.speds.add(br.com.escritorio.hubfiscal.importacao.SpedParser.ler(sped.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1)));
+        assertEquals(List.of("11", "12"), imp.speds.get(0).saidasSemItens().stream().map(x -> x.numero()).toList());
+        DocumentoFiscal xml = nota("nf12.xml", MATRIZ, 1, "P1", "6102");
+        xml.chave = chaveComXml;
+        imp.documentos.add(xml);
+
+        Importacao r = FiltroSaidas.aplicar(imp, MATRIZ);
+        String aviso = r.avisos.stream().filter(a -> a.contains("sem os itens (C170)")).findFirst().orElse("");
+        assertTrue(aviso.startsWith("EFD ICMS/IPI: 1 nota(s) de saída sem os itens (C170), somando R$"), aviso);
+        assertTrue(aviso.contains("253.089,00") && aviso.contains("(nº 11)"), aviso);
+    }
+
+    @Test
     void raiz() {
         assertEquals("11222333", FiltroSaidas.raiz("11.222.333/0002-62"));
         assertEquals("12345678901", FiltroSaidas.raiz("123.456.789-01"));

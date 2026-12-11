@@ -236,7 +236,9 @@ if "C" in SEC:
   del grande
   caso("zip bomb: 1 arquivo de 600 MB de zeros", [("b.zip", zip_zeros("a.xml", 600))], [422])
   caso("zip bomb: 1 arquivo de 480 MB (abaixo do limite)", [("b.zip", zip_zeros("a.xml", 480))], [200, 422])
-  caso("zip bomb: 5 × 480 MB (passa de 2 GB no total)", [("b.zip", zipar([(f"z{i}.xml", b"\0" * (480 << 20)) for i in range(5)]))], [422])
+  zeros = b"\0" * (480 << 20)  # o mesmo bloco nas 13 entradas: 480 MB na memória do teste, não 6 GB
+  caso("zip bomb: 13 × 480 MB (passa de 6 GB no total)", [("b.zip", zipar([(f"z{i}.xml", zeros) for i in range(13)]))], [422])
+  del zeros
 
 
 def conferir_real(j):

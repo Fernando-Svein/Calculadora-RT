@@ -58,7 +58,7 @@ import br.com.escritorio.hubfiscal.projecao.DadosProjecao.Grupo;
 public class ImportacaoProjecao {
 
     private static final Logger log = LoggerFactory.getLogger(ImportacaoProjecao.class);
-    private static final long LIMITE_TOTAL = 2L * 1024 * 1024 * 1024;
+    private static final long LIMITE_TOTAL = 6L * 1024 * 1024 * 1024; // 6 GB descompactados
     private static final long LIMITE_POR_ARQUIVO = 300L * 1024 * 1024;
     private static final int LIMITE_ARQUIVOS = 200_000;
     private static final String CNPJ = SpedParser.CNPJ;
@@ -92,7 +92,7 @@ public class ImportacaoProjecao {
             bytes += n;
             arquivos++;
             if (bytes > LIMITE_TOTAL || arquivos > LIMITE_ARQUIVOS) {
-                throw new ErroNegocio("Volume de arquivos acima do limite (2 GB ou 200 mil arquivos). Divida o envio.");
+                throw new ErroNegocio("Volume de arquivos acima do limite (6 GB descompactados ou 200 mil arquivos). Divida o envio.");
             }
             if (andamento != null) {
                 andamento.consumir(n);

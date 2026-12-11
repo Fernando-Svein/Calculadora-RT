@@ -30,7 +30,7 @@ import br.com.escritorio.hubfiscal.infra.Andamento;
 @Service
 public class ImportacaoService {
 
-    private static final long LIMITE_DESCOMPACTADO = 2L * 1024 * 1024 * 1024; // 2 GB
+    private static final long LIMITE_DESCOMPACTADO = 6L * 1024 * 1024 * 1024; // 6 GB
     private static final int LIMITE_ARQUIVOS = 200_000;
     /** Maior arquivo dentro de um ZIP: o mesmo limite do envio direto (spring.servlet.multipart.max-file-size). */
     static final long LIMITE_POR_ARQUIVO = 300L * 1024 * 1024;
@@ -148,7 +148,7 @@ public class ImportacaoService {
         imp.bytesLidos += bytes;
         imp.quantidadeArquivos++;
         if (imp.bytesLidos > LIMITE_DESCOMPACTADO || imp.quantidadeArquivos > LIMITE_ARQUIVOS) {
-            throw new ErroNegocio("Volume de arquivos acima do limite (2 GB ou 200 mil arquivos). Divida o envio.");
+            throw new ErroNegocio("Volume de arquivos acima do limite (6 GB descompactados ou 200 mil arquivos). Divida o envio.");
         }
     }
 

@@ -324,6 +324,9 @@ hub:
     calculos: 2000
 ```
 
+Limites de envio: 2 GB por envio, 300 MB por arquivo e 6 GB descompactados (ZIP/RAR abertos). O envio fica no disco
+temporário enquanto é lido: a VPS precisa de espaço livre para isso.
+
 O hub roda com no máximo 2 GB de memória (`MEMORIA_HUB` em `scripts/linux/comum.sh`). Se faltar, o Java encerra e o
 systemd religa em 10 segundos, em vez de ficar travado. Para mudar: ajuste a variável e rode `hub.sh atualizar-hub`.
 
@@ -395,6 +398,7 @@ Depois de alterar: `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh reiniciar`.
 | Alíquota do cenário de CBS (10/12) | 11,3% ("Cenário TCU"); 11,2% em 2027 e 2028 | 10,5% ("Cenário CBS"); 10,4% em 2027 e 2028; só `hub.cenario-cbs` mudou, a calculadora oficial não | suítes Funcional e Simulador, `ProjecaoRegrasTest`, `precisao.py` |
 | Pedágio no cenário de CBS (10/12) | parte do trecho tirada da alíquota efetiva de 4 casas e cada trecho arredondado sozinho: até 2 centavos de diferença | mesma regra da calculadora oficial: km do trecho ÷ km total e centavos pelo maior resto (trechos somam base × alíquota) | `PedagioCenarioTest`; 98 trechos conferidos com a oficial |
 | NFS-e na projeção (10/12) | NFS-e municipal (ABRASF) não lida; NFS-e nacional cancelada por evento no mesmo arquivo contada; ISS dentro da base; serviço sem PIS/Cofins na carga atual (cumulativo pelas notas) | lê ABRASF v1/v2 (várias notas por arquivo, cancelada/substituída fora); eventos 101101, 105102, 105104 e 305101 cancelam; base = serviço − desconto − ISS (até 2032); no cumulativo, 0,65% e 3% do serviço | `NfseProjecaoTest`; lote real de 67 NFS-e conferido nota a nota |
+| Limites de envio (11/12) | envio acima de 600 MB (NFC-e de várias lojas) cortava a conexão e a tela parava em "Enviando arquivos..."; SPED só com saídas sem C170 dava "0 itens" sem explicação | 2 GB por envio e 6 GB descompactados (300 MB por arquivo); a tela confere antes de enviar; a classificação avisa as saídas do SPED sem itens e sem XML | `FiltroSaidasTest`; com `MEMORIA_HUB` de 2 GB, um envio grande pode faltar memória: acompanhar e, se preciso, subir a variável |
 
 Rodadas anteriores (24–25/11): auditoria de segurança (CSP, proxy com caminho canônico, calculadoras só em
 127.0.0.1, sessão/CSRF), rótulos em linguagem de contador, acessibilidade (rótulos ligados aos campos).

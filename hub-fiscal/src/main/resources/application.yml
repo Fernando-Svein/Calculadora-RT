@@ -12,7 +12,8 @@ server:
     max-part-count: 1000
     # Recusado um envio (arquivos demais, grande demais), o Tomcat lê o resto do corpo para conseguir devolver a
     # mensagem de erro; com o padrão (2 MB) ele fechava a conexão e o navegador não recebia resposta nenhuma.
-    # Máximo do Tomcat (o valor é um int: até 2 GB − 1 byte); a tela já barra envio acima de 2 GB antes de enviar.
+    # Máximo do Tomcat (o valor é um int: até 2 GB − 1 byte). Envio recusado acima disso tem a conexão cortada, mas a
+    # tela já barra antes de enviar o que passa dos limites abaixo (5 GB, 300 MB por arquivo, 1.000 arquivos).
     max-swallow-size: 2047MB
   servlet:
     encoding:
@@ -42,8 +43,9 @@ spring:
   servlet:
     multipart:
       max-file-size: 300MB
-      # 2 GB por envio (a projeção de empresas com NFC-e de várias lojas passava de 600 MB)
-      max-request-size: 2GB
+      # 5 GB por envio (grupos com NFC-e de várias lojas passavam de 2 GB). O envio fica no disco temporário enquanto
+      # é lido: a VPS precisa de espaço livre para isso.
+      max-request-size: 5GB
 
 # Configuração do hub: URLs das calculadoras e caminhos de arquivos ficam só aqui (ver HubProperties).
 # Caminhos relativos partem da pasta hub-fiscal, onde o serviço systemd "hubfiscal" inicia o hub.

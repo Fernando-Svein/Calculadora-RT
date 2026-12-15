@@ -18,9 +18,23 @@ HORARIO_ATUALIZACAO="03:00"
 # botão "Atualizar agora" do hub: o hub (sem privilégios) grava o pedido; a unidade .path do systemd inicia a verificação
 ARQUIVO_PEDIDO="$LOGS/pedido-atualizacao.json"
 ARQUIVO_EM_ANDAMENTO="$LOGS/atualizacao-em-andamento.json"
-# memória máxima do hub: lotes grandes (SPED de centenas de MB) cabem com folga; acima disso o Java encerra e o
-# systemd religa, em vez de ficar travado sem memória (as calculadoras usam o padrão do Java)
-MEMORIA_HUB="${MEMORIA_HUB:-2g}"
+# memória máxima do hub: acima dela o Java encerra e o systemd religa, em vez de ficar travado sem memória (as
+# calculadoras usam o padrão do Java). Ordem: variável MEMORIA_HUB; o arquivo /etc/hubfiscal/memoria-hub (uma linha,
+# ex.: 12g; fica fora do repositório e vale também no atualizar-hub); senão metade da RAM da VM, no mínimo 2 GB.
+# Envios de até 5 GB com centenas de milhares de NFC-e pedem 6 GB ou mais.
+memoria_padrao_hub() {
+  local arq=/etc/hubfiscal/memoria-hub valor kb g
+  if [[ -r "$arq" ]]; then
+    valor="$(tr -d '[:space:]' <"$arq")"
+    if [[ "$valor" =~ ^[0-9]+[gGmM]$ ]]; then echo "$valor"; return; fi
+    echo "Aviso: $arq com valor inválido ('$valor'); usando metade da RAM." >&2
+  fi
+  kb="$(awk '/^MemTotal:/ {print $2}' /proc/meminfo 2>/dev/null)"
+  g=$(( ${kb:-0} / 1024 / 1024 / 2 ))
+  (( g < 2 )) && g=2
+  echo "${g}g"
+}
+MEMORIA_HUB="${MEMORIA_HUB:-$(memoria_padrao_hub)}"
 BACKUPS="$RAIZ/backups"
 COPIAS_BACKUP=14
 HORARIO_BACKUP="02:30"
@@ -122,6 +136,7 @@ EOF
 escrever_unidade_hub() {
   escrever_unidade hubfiscal "Hub Fiscal" hub-fiscal "-Xmx$MEMORIA_HUB -XX:+ExitOnOutOfMemoryError" hub-fiscal.jar hub \
     "hubfiscal-calc-rg.service hubfiscal-calc-sn.service"
+  ok "Memória máxima do hub: $MEMORIA_HUB"
 }
 
 # Rotação dos logs (diária, 30 dias, compactados) e backup diário de dados/ (usuários, empresas e logo)

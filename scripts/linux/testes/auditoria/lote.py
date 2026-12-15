@@ -229,15 +229,16 @@ if "B" in SEC:
   caso("ZIP aninhado 6 níveis", [("n.zip", z)], [422])
 
 if "C" in SEC:
-  print("==> C. Grandes e zip bombs (memória do hub: -Xmx2g)")
+  print("==> C. Grandes e zip bombs")
   caso("ZIP com 20.000 NF-e (5 itens)", [("g.zip", zipar([(f"n{i}.xml", nfe(n_itens=5, chave_seq=i)) for i in range(20000)]))], [200])
   grande = sped_grande(250)
   caso(f"SPED de {len(grande)//1_000_000} MB", [("grande.txt", grande)], [200])
   del grande
   caso("zip bomb: 1 arquivo de 600 MB de zeros", [("b.zip", zip_zeros("a.xml", 600))], [422])
   caso("zip bomb: 1 arquivo de 480 MB (abaixo do limite)", [("b.zip", zip_zeros("a.xml", 480))], [200, 422])
-  zeros = b"\0" * (480 << 20)  # o mesmo bloco nas 13 entradas: 480 MB na memória do teste, não 6 GB
-  caso("zip bomb: 13 × 480 MB (passa de 6 GB no total)", [("b.zip", zipar([(f"z{i}.xml", zeros) for i in range(13)]))], [422])
+  # entradas abaixo do limite por arquivo (300 MB), para o que barra ser o total descompactado (15 GB)
+  zeros = b"\0" * (290 << 20)  # o mesmo bloco nas 54 entradas: 290 MB na memória do teste, não 15 GB
+  caso("zip bomb: 54 × 290 MB (passa de 15 GB no total)", [("b.zip", zipar([(f"z{i}.xml", zeros) for i in range(54)]))], [422])
   del zeros
 
 

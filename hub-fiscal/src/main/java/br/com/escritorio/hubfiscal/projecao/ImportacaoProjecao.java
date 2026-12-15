@@ -58,13 +58,14 @@ import br.com.escritorio.hubfiscal.projecao.DadosProjecao.Grupo;
 public class ImportacaoProjecao {
 
     private static final Logger log = LoggerFactory.getLogger(ImportacaoProjecao.class);
-    private static final long LIMITE_TOTAL = 6L * 1024 * 1024 * 1024; // 6 GB descompactados
+    private static final long LIMITE_TOTAL = 15L * 1024 * 1024 * 1024; // 15 GB descompactados
     private static final long LIMITE_POR_ARQUIVO = 300L * 1024 * 1024;
     /**
      * Arquivos (notas) por envio. As notas lidas ficam na memória até o fim da leitura (~1,9 KB por NFC-e compactada,
-     * medido): 500 mil cabem com folga no hub de 2 GB. Postos e lojas com NFC-e passam de 200 mil notas no ano.
+     * medido): 1,25 milhão ocupa ~2,4 GB, o que pede o hub com 6 GB ou mais (MEMORIA_HUB). Postos e lojas com NFC-e
+     * passam de 200 mil notas no ano.
      */
-    private static final int LIMITE_ARQUIVOS = 500_000;
+    private static final int LIMITE_ARQUIVOS = 1_250_000;
     private static final String CNPJ = SpedParser.CNPJ;
     /** Arquivo de dentro do ZIP/RAR até este tamanho é lido da memória, sem temporário em disco (ver Leitura). */
     static final int EM_MEMORIA = 1024 * 1024;
@@ -100,11 +101,11 @@ public class ImportacaoProjecao {
             bytes += n;
             arquivos++;
             if (bytes > LIMITE_TOTAL) {
-                throw new ErroNegocio("Os arquivos passam de 6 GB descompactados (ZIP/RAR abertos). Divida o envio: "
+                throw new ErroNegocio("Os arquivos passam de 15 GB descompactados (ZIP/RAR abertos). Divida o envio: "
                         + "por exemplo, uma empresa ou um período por vez.");
             }
             if (arquivos > LIMITE_ARQUIVOS) {
-                throw new ErroNegocio("O envio passa de 500 mil arquivos (cada XML dentro dos ZIP/RAR conta um). Divida o envio: "
+                throw new ErroNegocio("O envio passa de 1,25 milhão de arquivos (cada XML dentro dos ZIP/RAR conta um). Divida o envio: "
                         + "por exemplo, uma empresa ou um período por vez.");
             }
             if (andamento != null) {

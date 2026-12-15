@@ -77,6 +77,64 @@
     return () => { ativo = false; };
   }
 
+  // ------------------------------------------------------------------ conclusão do estudo
+
+  /**
+   * Tela de trabalho aberta (uma por vez): arquivos escolhidos, áreas da revisão e do resultado, o cenário aberto e se
+   * há cálculo em andamento. Usada para concluir o estudo e limpar a tela.
+   */
+  let tela = null;
+
+  /** Limpa a tela para o próximo estudo: arquivos, revisão, resultado e o que a aba guardava para reabrir. */
+  function limparTela(manterEmpresas) {
+    if (!tela) return;
+    tela.up.limpar();
+    tela.revisao.innerHTML = '';
+    tela.resultado.innerHTML = '';
+    tela.st.textContent = '';
+    if (!manterEmpresas) tela.empresas.innerHTML = '';
+    tela.cenario = null;
+    gravarSessao(CHAVE_IMPORTACAO, null);
+    gravarSessao(CHAVE_RESULTADO, null);
+  }
+
+  /**
+   * Conclui o estudo da empresa aberta: vai para o histórico (Cadastros → Empresas → Estudos), com o PDF quando já foi
+   * calculado, e a tela fica limpa. Com várias empresas no mesmo envio, a lista continua para estudar a próxima.
+   */
+  async function concluirEstudo(btn) {
+    const idImp = lerSessao(CHAVE_IMPORTACAO);
+    if (!tela || !idImp) { limparTela(); return; }
+    if (tela.calculando) { Hub.toast('Aguarde o cálculo terminar para concluir o estudo.', 'erro'); return; }
+    const idRes = tela.resultado.innerHTML ? lerSessao(CHAVE_RESULTADO) : null;
+    const texto = idRes
+      ? 'Concluir o estudo?\n\nEle vai para o histórico da empresa (Cadastros → Empresas → Estudos) com o PDF do cenário aberto, '
+        + 'e a tela fica limpa para o próximo estudo.'
+      : 'Concluir o estudo sem calcular?\n\nEle vai para o histórico da empresa (Cadastros → Empresas → Estudos) sem PDF, '
+        + 'porque o cálculo não foi feito. A tela fica limpa para o próximo estudo.';
+    if (!confirm(texto)) return;
+    if (btn) btn.disabled = true;
+    const r = await Hub.api.post(`/hub/projecao/${encodeURIComponent(idImp)}/concluir`, { resultado: idRes, cenario: tela.cenario });
+    if (btn) btn.disabled = false;
+    if (!r.ok) {
+      const msg = (r.data && (r.data.detail || r.data.title)) || 'erro desconhecido';
+      if (confirm(`O estudo não foi para o histórico: ${msg}\n\nLimpar a tela mesmo assim?`)) limparTela();
+      return;
+    }
+    const multiplo = tela.empresaAtual && tela.empresaAtual.isConnected;
+    if (multiplo) {
+      tela.empresaAtual.disabled = true;
+      tela.empresaAtual.dataset.concluida = '1';
+      tela.empresaAtual.textContent = 'Concluído';
+      tela.empresaAtual = null;
+    }
+    limparTela(multiplo);
+    Hub.toast(r.data.status === 'CONCLUIDO'
+      ? 'Estudo concluído e guardado com o PDF no histórico da empresa (Cadastros → Empresas).'
+      : 'Estudo concluído sem cálculo e guardado no histórico da empresa (sem PDF).');
+    if (multiplo) tela.empresas.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   // ------------------------------------------------------------------ tela
 
   function render(el) {
@@ -101,6 +159,7 @@
     const revisao = el.querySelector('[data-revisao]');
     const empresas = el.querySelector('[data-empresas]');
     const resultado = el.querySelector('[data-resultado]');
+    tela = { up, st, revisao, resultado, empresas, cenario: null, calculando: false, empresaAtual: null };
 
     el.querySelector('[data-ler]').onclick = async (e) => {
       const btn = e.currentTarget;
@@ -126,10 +185,13 @@
       barra.hidden = true;
       st.textContent = '';
       if (!r.ok) { revisao.innerHTML = Hub.problema(r, 'Não foi possível ler os arquivos'); return; }
+      gravarSessao(CHAVE_IMPORTACAO, null);
+      gravarSessao(CHAVE_RESULTADO, null);
       if (r.data.empresas) { mostrarEmpresas(empresas, revisao, resultado, r.data); return; }
       gravarSessao(CHAVE_IMPORTACAO, r.data.id);
-      gravarSessao(CHAVE_RESULTADO, null);
-      mostrarRevisao(revisao, resultado, r.data);
+      await mostrarRevisao(revisao, resultado, r.data);
+      // estabelecimentos fora do cadastro: a mesma pergunta da classificação e da auditoria (não trava o estudo)
+      Hub.empresas.perguntarCadastro(r.data.empresasEncontradas);
     };
 
     // reabre a última projeção desta aba do navegador (resultados ficam algumas horas no servidor)
@@ -167,23 +229,33 @@
         <td class="num">${fmt.num(e.estabelecimentos)}</td><td class="num">${fmt.num(e.notasSaida)}</td>
         <td class="num">${fmt.num(e.notasEntrada)}</td><td class="num">${fmt.num(e.escrituracoes)}</td>
         <td><button class="btn btn-peq" type="button" data-empresa="${e.indice}">Estudar esta empresa</button></td></tr>`).join('');
-    alvo.innerHTML = `<div class="card"><div class="card-cab"><h3>Empresas nos arquivos</h3></div>
+    alvo.innerHTML = `<div class="card"><div class="card-cab"><h3>Empresas nos arquivos</h3>
+        <div class="acoes"><button class="btn btn-sec btn-peq" type="button" data-limpar-envio>Limpar a tela</button></div></div>
         <p class="sutil u-m-0-0-12">O envio tem arquivos de ${dados.empresas.length} empresas. A projeção é de uma empresa por vez
           (matriz e filiais juntas): escolha qual estudar. Para estudar outra, é só escolher aqui de novo, sem reenviar os arquivos.</p>
         <div class="tabela-wrap"><table class="tab"><thead><tr><th>CNPJ</th><th>Nome</th><th>UF</th><th class="num">Estabelecimentos</th>
           <th class="num">Notas emitidas</th><th class="num">Notas recebidas</th><th class="num">SPED/ECD/ECF</th><th></th></tr></thead>
           <tbody>${linhas}</tbody></table></div></div>`;
+    alvo.querySelector('[data-limpar-envio]').onclick = () => {
+      if (lerSessao(CHAVE_IMPORTACAO) && !confirm('Limpar a tela? A empresa aberta não vai para o histórico (use "Concluir estudo" para guardá-la).')) return;
+      limparTela();
+    };
+    // empresa já concluída continua travada; as demais voltam a ficar disponíveis
+    const liberar = () => alvo.querySelectorAll('[data-empresa]').forEach((x) => { x.disabled = !!x.dataset.concluida; });
     alvo.querySelectorAll('[data-empresa]').forEach((b) => {
       b.addEventListener('click', async () => {
-        alvo.querySelectorAll('[data-empresa]').forEach((x) => { x.disabled = true; x.classList.toggle('btn-sec', x !== b); });
+        alvo.querySelectorAll('[data-empresa]').forEach((x) => { x.disabled = true; if (!x.dataset.concluida) x.classList.toggle('btn-sec', x !== b); });
         revisao.innerHTML = '';
         resultado.innerHTML = '';
-        const r = await Hub.api.post(`/hub/projecao/${encodeURIComponent(dados.envio)}/empresa/${b.dataset.empresa}`);
-        alvo.querySelectorAll('[data-empresa]').forEach((x) => { x.disabled = false; });
-        if (!r.ok) { revisao.innerHTML = Hub.problema(r, 'Não foi possível abrir a empresa'); return; }
-        gravarSessao(CHAVE_IMPORTACAO, r.data.id);
+        gravarSessao(CHAVE_IMPORTACAO, null);
         gravarSessao(CHAVE_RESULTADO, null);
-        mostrarRevisao(revisao, resultado, r.data);
+        const r = await Hub.api.post(`/hub/projecao/${encodeURIComponent(dados.envio)}/empresa/${b.dataset.empresa}`);
+        liberar();
+        if (!r.ok) { revisao.innerHTML = Hub.problema(r, 'Não foi possível abrir a empresa'); return; }
+        if (tela) tela.empresaAtual = b;
+        gravarSessao(CHAVE_IMPORTACAO, r.data.id);
+        await mostrarRevisao(revisao, resultado, r.data);
+        Hub.empresas.perguntarCadastro(r.data.empresasEncontradas);
       });
     });
   }
@@ -229,7 +301,9 @@
     const estoqueInicial = d.estoques.length ? d.estoques[0].valor : null;
     const pctPadrao = (d.incidencia || d.incidenciaNotas) === '2' ? '3,65' : '9,25';
     alvo.innerHTML = `<div class="card"><div class="card-cab"><h3>2. Revisão antes de calcular</h3>
-        ${reaberta ? `<span class="sutil">Leitura anterior desta aba (${esc(d.geradoEm || '')}). Envie os arquivos de novo para atualizar.</span>` : ''}</div>
+        ${reaberta ? `<span class="sutil">Leitura anterior desta aba (${esc(d.geradoEm || '')}). Envie os arquivos de novo para atualizar.</span>` : ''}
+        <div class="acoes"><button class="btn btn-sec btn-peq" type="button" data-concluir
+          title="Guarda o estudo no histórico da empresa e limpa a tela para o próximo">Concluir estudo</button></div></div>
       <p><strong>${esc(d.empresa.nome || 'Empresa')}</strong> · CNPJ ${esc(fmt.cnpj(d.empresa.cnpj))}
         ${d.incidencia ? ` · ${esc(INCIDENCIA[d.incidencia] || d.incidencia)}`
           : d.incidenciaNotas ? ` · ${esc(INCIDENCIA[d.incidenciaNotas])}, pelas alíquotas das notas` : ''}
@@ -361,6 +435,7 @@
       if (resultado.innerHTML && !btnCalc.disabled) btnCalc.click();
     });
 
+    alvo.querySelector('[data-concluir]').onclick = (e) => concluirEstudo(e.currentTarget);
     alvo.querySelector('[data-calc]').onclick = async (e) => {
       const btn = e.currentTarget;
       const p = parametros(alvo, d, doSeletor(), loc);
@@ -374,7 +449,9 @@
       resultado.innerHTML = '';
       const tarefa = novaTarefa();
       const parar = acompanhar(tarefa, st, barra);
+      if (tela) tela.calculando = true;
       const r = await Hub.api.post(`/hub/projecao/${encodeURIComponent(d.id)}/calcular?tarefa=${encodeURIComponent(tarefa)}`, p);
+      if (tela) tela.calculando = false;
       parar();
       btn.disabled = false;
       barra.hidden = true;
@@ -436,7 +513,9 @@
     alvo.innerHTML = `<div class="card"><div class="card-cab"><h2>3. Resultado da projeção</h2>
         <div class="acoes">
           <button class="btn btn-peq" type="button" data-pdf>${Hub.icone('pdf')} Estudo em PDF</button>
-          <button class="btn btn-sec btn-peq" type="button" data-xlsx>${Hub.icone('planilha')} Planilha Excel</button></div></div>
+          <button class="btn btn-sec btn-peq" type="button" data-xlsx>${Hub.icone('planilha')} Planilha Excel</button>
+          <button class="btn btn-sec btn-peq" type="button" data-concluir-res
+            title="Guarda o estudo com o PDF no histórico da empresa e limpa a tela para o próximo">Concluir estudo</button></div></div>
         <p class="sutil">${esc(r.empresa.nome || '')} · histórico ${esc(r.periodoOrigem)} · gerado em ${esc(r.geradoEm)}.
           IBS e CBS calculados pela calculadora oficial da Receita.
           ${r.cenarios.length > 1 ? 'Escolha o cenário na aba: o PDF e a planilha saem com o cenário aberto.' : ''}</p>
@@ -444,12 +523,17 @@
         <details class="u-mt-12"><summary>Premissas e limitações</summary><ul>${r.premissas.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></details>
       </div>`;
     const doCenario = () => `?cenario=${encodeURIComponent(ativo.id)}`;
+    if (tela) tela.cenario = ativo.id;
+    alvo.querySelector('[data-concluir-res]').onclick = (e) => concluirEstudo(e.currentTarget);
     alvo.querySelector('[data-pdf]').onclick = () => Hub.baixarUrl(`/hub/projecao/resultado/${encodeURIComponent(r.id)}/pdf${doCenario()}`, 'estudo.pdf');
     alvo.querySelector('[data-xlsx]').onclick = () => Hub.baixarUrl(`/hub/projecao/resultado/${encodeURIComponent(r.id)}/excel${doCenario()}`, 'projecao.xlsx');
     const caixa = alvo.querySelector('[data-abas-res]');
     comp.abas(caixa, r.cenarios.map((c, i) => ({ id: 'c' + i, titulo: c.rotulo, render: (d) => cenario(d, c) })),
       'c' + r.cenarios.indexOf(principal));
-    caixa.querySelectorAll('.aba').forEach((b) => b.addEventListener('click', () => { ativo = r.cenarios[Number(b.dataset.id.substring(1))]; }));
+    caixa.querySelectorAll('.aba').forEach((b) => b.addEventListener('click', () => {
+      ativo = r.cenarios[Number(b.dataset.id.substring(1))];
+      if (tela) tela.cenario = ativo.id;
+    }));
     if (r.cenarios.length === 1) caixa.querySelector('.abas').hidden = true;
   }
 

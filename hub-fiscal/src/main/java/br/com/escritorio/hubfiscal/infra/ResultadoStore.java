@@ -63,6 +63,14 @@ public class ResultadoStore {
         }
     }
 
+    /** Libera da memória um resultado do usuário (estudo concluído e arquivado); de outro usuário, nada acontece. */
+    public synchronized void descartar(String id, long dono) {
+        Entrada e = id == null ? null : dados.get(id);
+        if (e != null && e.dono() == dono) {
+            dados.remove(id);
+        }
+    }
+
     public <T> T obter(String id, Class<T> tipo, long dono) {
         Entrada e = dados.get(id);
         // resultado de outro usuário responde igual a inexistente (não confirma que o id existe)

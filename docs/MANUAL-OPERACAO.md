@@ -53,8 +53,8 @@ Repositório: `https://github.com/Fernando-Svein/Calculadora-RT` (público), com
 |---|---|
 | Nome | `HubFiscal` |
 | Geração | **2** |
-| Memória | **6 GB fixos** (memória dinâmica desligada: são três serviços Java) |
-| Processadores | 2 a 4 virtuais |
+| Memória | **24 GB fixos** (memória dinâmica desligada: são três serviços Java; o hub usa metade) |
+| Processadores | 8 virtuais |
 | Disco | 60 GB |
 | Rede | **switch Externo** (a VM recebe IP da rede do escritório) |
 | Inicialização segura | modelo **Autoridade de Certificação UEFI da Microsoft** (sem isso o Ubuntu não dá boot) |
@@ -324,11 +324,14 @@ hub:
     calculos: 2000
 ```
 
-Limites de envio: 2 GB por envio, 300 MB por arquivo e 6 GB descompactados (ZIP/RAR abertos). O envio fica no disco
-temporário enquanto é lido: a VPS precisa de espaço livre para isso.
+Limites de envio: 5 GB por envio, 300 MB por arquivo, 1.000 arquivos e 15 GB descompactados (ZIP/RAR abertos). O
+envio fica no disco temporário enquanto é lido: a VPS precisa de espaço livre para isso (deixe 20 GB ou mais livres).
 
-O hub roda com no máximo 2 GB de memória (`MEMORIA_HUB` em `scripts/linux/comum.sh`). Se faltar, o Java encerra e o
-systemd religa em 10 segundos, em vez de ficar travado. Para mudar: ajuste a variável e rode `hub.sh atualizar-hub`.
+Memória do hub: por padrão, **metade da RAM da VM** (24 GB → 11 GB; mínimo 2 GB). Envios de 5 GB com centenas de
+milhares de NFC-e pedem 6 GB ou mais. Para fixar outro valor, grave uma linha no arquivo `/etc/hubfiscal/memoria-hub`
+(ex.: `sudo mkdir -p /etc/hubfiscal && echo 12g | sudo tee /etc/hubfiscal/memoria-hub`) e rode `hub.sh atualizar-hub`; o arquivo fica fora do
+repositório e vale nas próximas atualizações. As calculadoras usam o padrão do Java (até 1/4 da RAM cada). Se faltar
+memória, o Java encerra e o systemd religa em 10 segundos, em vez de ficar travado.
 
 Depois de alterar: `sudo bash /opt/hub-fiscal/scripts/linux/hub.sh reiniciar`.
 

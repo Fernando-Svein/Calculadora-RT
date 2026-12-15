@@ -123,9 +123,33 @@ public class EmpresaService {
      * adicionar ({@link #cadastrarEncontradas}). Devolve o código da lista, ou vazio se não houver empresa nova.
      */
     public Optional<String> guardarEncontradas(Importacao imp, long usuario) {
+        return guardar(encontradas(imp), usuario);
+    }
+
+    /**
+     * Mesma pergunta para empresas montadas por quem leu os arquivos (ex.: os estabelecimentos da projeção): só entram
+     * CNPJ válido, com nome e ainda não cadastrado, uma vez cada.
+     */
+    public Optional<String> guardarEncontradas(List<EmpresaEncontrada> candidatas, long usuario) {
+        Set<String> cadastrados = new java.util.HashSet<>();
+        repo.listar().forEach(e -> cadastrados.add(e.cnpj()));
+        Map<String, EmpresaEncontrada> novas = new LinkedHashMap<>();
+        for (EmpresaEncontrada e : candidatas == null ? List.<EmpresaEncontrada>of() : candidatas) {
+            String cnpj = normalizarCnpj(e.cnpj());
+            if (!cnpjValido(cnpj) || e.razaoSocial() == null || e.razaoSocial().isBlank() || cadastrados.contains(cnpj)
+                    || novas.containsKey(cnpj)) {
+                continue;
+            }
+            Integer mun = e.municipio() != null && e.municipio() >= 1_000_000 && e.municipio() <= 9_999_999 ? e.municipio() : null;
+            novas.put(cnpj, new EmpresaEncontrada(cnpj, limitar(e.razaoSocial().trim(), 150), limitar(e.nomeFantasia(), 150),
+                    ufValida(e.uf()), mun, e.regime(), e.regimeApuracao(), e.origem()));
+        }
+        return guardar(new ArrayList<>(novas.values()), usuario);
+    }
+
+    private Optional<String> guardar(List<EmpresaEncontrada> novas, long usuario) {
         Instant agora = Instant.now();
         pendentes.values().removeIf(p -> p.criadoEm().plus(VALIDADE_PENDENTES).isBefore(agora));
-        List<EmpresaEncontrada> novas = encontradas(imp);
         if (novas.isEmpty()) {
             return Optional.empty();
         }

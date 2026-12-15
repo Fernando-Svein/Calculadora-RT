@@ -140,6 +140,66 @@
         Os dados são gravados com o cadastro ao salvar.</p></div>`;
   }
 
+  // ------------------------------------------------------------------ histórico de estudos
+
+  const STATUS_ESTUDO = {
+    CONCLUIDO: '<span class="etq etq-verde">Concluído</span>',
+    SEM_CALCULO: '<span class="etq etq-amarelo">Concluído sem cálculo</span>',
+  };
+
+  /**
+   * Estudos já feitos para a empresa (projeção do Simulador Regime Regular concluída): da raiz do CNPJ, então matriz e
+   * filiais mostram o mesmo histórico. Cada um com o PDF guardado na conclusão; sem cálculo, não há PDF.
+   */
+  async function estudos(alvo, e) {
+    alvo.innerHTML = `<div class="card"><div class="card-cab"><h3>Estudos</h3></div><div data-lista-estudos></div></div>`;
+    const lista = alvo.querySelector('[data-lista-estudos]');
+    Hub.carregando(lista, 'Carregando os estudos...');
+    const r = await api.get('/hub/estudos?cnpj=' + encodeURIComponent(e.cnpj));
+    if (!lista.isConnected) return;
+    if (r.status === 403) {
+      lista.innerHTML = '<p class="sutil">O histórico de estudos fica com quem tem o Simulador Regime Regular ou a ferramenta Empresas.</p>';
+      return;
+    }
+    if (!r.ok) { lista.innerHTML = Hub.problema(r, 'Estudos não carregados'); return; }
+    if (!r.data.length) {
+      lista.innerHTML = '<p class="sutil">Nenhum estudo concluído para esta empresa. Na Projeção (Simulador Regime Regular), '
+        + 'use "Concluir estudo" ao terminar: o estudo vem para cá com o PDF.</p>';
+      return;
+    }
+    // "Cenário CBS (2027: CBS 10,4% e IBS 0,1%)" → "Cenário CBS", com o rótulo completo na dica
+    const cenarioCurto = (c) => String(c || '–').replace(/\s*\(.*$/, '');
+    // estudo feito a partir de outro estabelecimento da mesma raiz (matriz × filial): mostra de qual
+    const deOutro = r.data.some((x) => x.cnpj !== e.cnpj);
+    comp.tabela(lista, {
+      busca: false,
+      porPagina: 10,
+      colunas: [
+        { titulo: 'Concluído em', exportar: (x) => `${fmt.data(x.concluidoEm)} ${String(x.concluidoEm || '').substring(11, 16)}`,
+          render: (x) => `${esc(fmt.data(x.concluidoEm))} ${esc(String(x.concluidoEm || '').substring(11, 16))}`
+            + `<div class="sutil">${esc(x.usuario || '')}</div>` },
+        ...(deOutro ? [{ titulo: 'Estudo de', exportar: (x) => fmt.cnpj(x.cnpj),
+          render: (x) => `<code>${esc(fmt.cnpj(x.cnpj))}</code>` }] : []),
+        { titulo: 'Histórico usado', exportar: (x) => x.periodo || '–' },
+        { titulo: 'Cenário', exportar: (x) => x.cenario || '–',
+          render: (x) => `<span title="${esc(x.cenario || '')}">${esc(cenarioCurto(x.cenario))}</span>` },
+        { titulo: 'Carga atual', campo: 'cargaAtual', tipo: 'moeda' },
+        { titulo: 'Carga no cenário', campo: 'cargaCenario', tipo: 'moeda' },
+        { titulo: 'Situação', exportar: (x) => (x.status === 'CONCLUIDO' ? 'Concluído' : 'Concluído sem cálculo'),
+          render: (x) => STATUS_ESTUDO[x.status] || esc(x.status) },
+        { titulo: 'PDF', excel: false, ordenar: false,
+          render: (x) => (x.temPdf
+            ? `<button class="btn btn-sec btn-peq" type="button" data-pdf-estudo="${esc(x.id)}">${Hub.icone('pdf')} Baixar PDF</button>`
+            : '<span class="sutil" title="O estudo foi concluído antes do cálculo">PDF não gerado</span>') },
+      ],
+      linhas: r.data,
+    });
+    lista.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-pdf-estudo]');
+      if (b) Hub.baixarUrl(`/hub/estudos/${encodeURIComponent(b.dataset.pdfEstudo)}/pdf`, 'estudo.pdf');
+    });
+  }
+
   // ------------------------------------------------------------------ cadastro (abrir, incluir e editar)
 
   async function formulario(el, id) {
@@ -222,7 +282,9 @@
         <span class="espaco"></span>
         ${e ? '<button class="btn btn-perigo" type="button" data-excluir>Excluir</button>' : ''}
       </div>
-      </form>`;
+      </form>
+      ${e ? '<div data-estudos></div>' : ''}`;
+    if (e) estudos(el.querySelector('[data-estudos]'), e);
 
     const f = el.querySelector('[data-f]');
     const loc = comp.seletorMunicipio(el.querySelector('[data-loc]'), { uf: e && e.uf, municipio: e && e.municipio, obrigatorio: false });

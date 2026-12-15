@@ -77,6 +77,14 @@ nome, CNPJ ou dado de cliente.
   - no cumulativo, a carga atual é o destacado nas vendas menos 0,65% e 3% da base das devoluções;
   - no não cumulativo, o campo fica vazio e o destacado aparece só como referência, porque não desconta os créditos;
   - o ICMS nunca vem da nota: só da EFD ICMS/IPI ou digitado.
+- **Estudos (projeção)**:
+  - ao ler os arquivos, os estabelecimentos fora do cadastro abrem a mesma pergunta "Adicionar empresas ao
+    cadastro?" dos lotes (`ProjecaoController.encontradas` → `EmpresaService.guardarEncontradas(List, ...)`);
+  - "Concluir estudo" (`POST /hub/projecao/{id}/concluir`) arquiva no histórico (`estudo/`, tabela `estudo` no
+    banco de empresas) com o PDF, se calculado (senão status SEM_CALCULO, sem PDF), tira a leitura da memória e
+    limpa a tela. Concluir de novo a mesma leitura devolve o mesmo registro;
+  - o histórico é por raiz do CNPJ e aparece no cadastro da empresa (seção Estudos). `/hub/estudos` exige
+    calc-rg ou empresas. Excluir a empresa não apaga os estudos.
 - **Apoio administrativo = folha** (`CategoriaDespesa.apoioAdministrativo`, `ProjecaoService.semApoioAdministrativo`):
   algumas empresas lançam a folha como "serviços de apoio administrativo". Na revisão da projeção, a caixa "Apoio
   administrativo é folha" desmarca e trava essas contas do balancete. O servidor também as tira do crédito

@@ -28,6 +28,11 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import br.com.escritorio.hubfiscal.config.HubProperties;
+import br.com.escritorio.hubfiscal.empresa.Empresa.Regime;
+import br.com.escritorio.hubfiscal.empresa.EmpresaService;
+import br.com.escritorio.hubfiscal.empresa.EmpresaService.EmpresaEncontrada;
+import br.com.escritorio.hubfiscal.estudo.EstudoRepositorio.Estudo;
+import br.com.escritorio.hubfiscal.estudo.EstudoService;
 import br.com.escritorio.hubfiscal.importacao.CategoriaDespesa;
 import br.com.escritorio.hubfiscal.importacao.ContaContabil;
 import br.com.escritorio.hubfiscal.importacao.SpedProjecaoParser.Apuracao;
@@ -59,14 +64,18 @@ public class ProjecaoController {
     private final ResultadoStore store;
     private final FilaLotes fila;
     private final Path arquivoLogo;
+    private final EmpresaService empresas;
+    private final EstudoService estudos;
 
     public ProjecaoController(ImportacaoProjecao importacao, ProjecaoService projecao, ResultadoStore store, FilaLotes fila,
-            HubProperties props) {
+            HubProperties props, EmpresaService empresas, EstudoService estudos) {
         this.importacao = importacao;
         this.projecao = projecao;
         this.store = store;
         this.fila = fila;
         this.arquivoLogo = Path.of(props.arquivoLogo());
+        this.empresas = empresas;
+        this.estudos = estudos;
     }
 
     /** Cenários oferecidos (alíquota de teste e o do application.yml, ex.: CBS 10,5%). */
@@ -86,7 +95,7 @@ public class ProjecaoController {
             if (empresas.size() == 1) {
                 DadosProjecao d = empresas.get(0);
                 d.id = store.guardar(d, usuario.id());
-                return resumo(d);
+                return comCadastro(resumo(d), d, usuario);
             }
             // várias empresas: um registro só no armazenamento (o limite por usuário é de poucos resultados); a escolhida
             // vira uma importação comum em /{envio}/empresa/{indice}
@@ -128,7 +137,63 @@ public class ProjecaoController {
         // renova antes de gravar: senão a gravação podia descartar o envio (o mais antigo) e a próxima escolha falhava
         store.renovar(envio, usuario.id());
         d.id = store.guardar(d, usuario.id());
-        return resumo(d);
+        return comCadastro(resumo(d), d, usuario);
+    }
+
+    /**
+     * Estabelecimentos da empresa do estudo (matriz e filiais) que ainda não estão no cadastro: a tela abre a mesma
+     * pergunta "Adicionar empresas ao cadastro?" da classificação e da auditoria ({@code empresasEncontradas}). Um
+     * erro aqui não atrapalha o estudo.
+     */
+    private Map<String, Object> comCadastro(Map<String, Object> resumo, DadosProjecao d, UsuarioSessao usuario) {
+        try {
+            empresas.guardarEncontradas(encontradas(d), usuario.id()).ifPresent(t -> resumo.put("empresasEncontradas", t));
+        } catch (RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger(ProjecaoController.class).warn("Empresas da projeção não separadas: {}", e.getMessage());
+        }
+        return resumo;
+    }
+
+    /**
+     * Candidatos ao cadastro: cada estabelecimento lido. O regime vem da EFD Contribuições (centralizada na matriz, vale
+     * para todos): 1 = não cumulativo (Lucro Real), 2 = cumulativo (em regra, Lucro Presumido).
+     */
+    static List<EmpresaEncontrada> encontradas(DadosProjecao d) {
+        String regime = d.incidencia == null ? null : Regime.NORMAL.name();
+        String apuracao = "1".equals(d.incidencia) ? "LUCRO_REAL" : "2".equals(d.incidencia) ? "LUCRO_PRESUMIDO" : null;
+        List<EmpresaEncontrada> r = new ArrayList<>();
+        for (DadosProjecao.Estabelecimento e : d.estabelecimentos.values()) {
+            String nome = e.nome != null && !e.nome.isBlank() ? e.nome : e.cnpj.equals(d.empresaCnpj) ? d.empresaNome : null;
+            r.add(new EmpresaEncontrada(e.cnpj, nome, null, e.uf, e.municipio, regime, apuracao, e.escrituracoes > 0 ? "SPED" : "XML"));
+        }
+        return r;
+    }
+
+    /** Pedido de conclusão: o cálculo da tela (se houver) e o cenário aberto (o do PDF). */
+    public record Conclusao(String resultado, String cenario) {
+    }
+
+    /**
+     * Conclui o estudo: arquiva no histórico da empresa (com o PDF, se calculado) e libera a leitura e o cálculo da
+     * memória. A tela limpa os arquivos depois disso. Concluir de novo a mesma leitura devolve o mesmo registro.
+     */
+    @PostMapping("/{id}/concluir")
+    public Estudo concluir(@PathVariable String id, @RequestBody(required = false) Conclusao pedido,
+            @AuthenticationPrincipal UsuarioSessao usuario) {
+        // a leitura sai da memória ao concluir: concluir de novo (outra aba, clique repetido) devolve o que foi arquivado
+        java.util.Optional<Estudo> feito = estudos.jaConcluido(id);
+        if (feito.isPresent()) {
+            return feito.get();
+        }
+        DadosProjecao d = store.obter(id, DadosProjecao.class, usuario.id());
+        ResultadoProjecao r = pedido == null || pedido.resultado() == null || pedido.resultado().isBlank() ? null
+                : store.obter(pedido.resultado(), ResultadoProjecao.class, usuario.id());
+        Estudo e = estudos.concluir(d, r, pedido == null ? null : pedido.cenario(), logo(), usuario.nome());
+        store.descartar(id, usuario.id());
+        if (r != null) {
+            store.descartar(r.id, usuario.id());
+        }
+        return e;
     }
 
     /** Resumo da importação (reabre a revisão sem reenviar os arquivos). */
@@ -165,15 +230,19 @@ public class ProjecaoController {
     public ResponseEntity<byte[]> pdf(@PathVariable String id, @RequestParam(required = false) String cenario,
             @AuthenticationPrincipal UsuarioSessao usuario) {
         ResultadoProjecao r = store.obter(id, ResultadoProjecao.class, usuario.id()).apenas(cenario);
-        byte[] logo = null;
+        return arquivo(EstudoPdf.gerar(r, cenario, logo(), usuario.nome()), MediaType.APPLICATION_PDF, "estudo-reforma-tributaria", ".pdf");
+    }
+
+    /** Logo do escritório para o PDF (null sem logo). */
+    private byte[] logo() {
         try {
             if (Files.isRegularFile(arquivoLogo)) {
-                logo = Files.readAllBytes(arquivoLogo);
+                return Files.readAllBytes(arquivoLogo);
             }
         } catch (Exception e) {
             // sem logo
         }
-        return arquivo(EstudoPdf.gerar(r, cenario, logo, usuario.nome()), MediaType.APPLICATION_PDF, "estudo-reforma-tributaria", ".pdf");
+        return null;
     }
 
     private static ResponseEntity<byte[]> arquivo(byte[] bytes, MediaType tipo, String prefixo, String extensao) {

@@ -77,6 +77,11 @@ nome, CNPJ ou dado de cliente.
   - no cumulativo, a carga atual é o destacado nas vendas menos 0,65% e 3% da base das devoluções;
   - no não cumulativo, o campo fica vazio e o destacado aparece só como referência, porque não desconta os créditos;
   - o ICMS nunca vem da nota: só da EFD ICMS/IPI ou digitado.
+- **Apoio administrativo = folha** (`CategoriaDespesa.apoioAdministrativo`, `ProjecaoService.semApoioAdministrativo`):
+  algumas empresas lançam a folha como "serviços de apoio administrativo". Na revisão da projeção, a caixa "Apoio
+  administrativo é folha" desmarca e trava essas contas do balancete. O servidor também as tira do crédito
+  (`Parametros.semApoioAdministrativo`), e as premissas listam as contas retiradas. O reconhecimento é pelo nome da
+  conta, não pelo código.
 
 - **NFS-e** (`XmlFiscalParser`):
   - lê o padrão nacional e o municipal ABRASF (v1 e v2). Um arquivo pode trazer várias notas (`Leitura.documentos`);

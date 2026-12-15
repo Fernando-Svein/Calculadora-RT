@@ -333,6 +333,7 @@ public class ProjecaoController {
             };
             boolean duplicaria = naNota != null && nasNotas.contains(naNota);
             x.put("categoria", cat == null ? null : cat.rotulo());
+            x.put("apoioAdministrativo", c.tipo == ContaContabil.Tipo.DESPESA && CategoriaDespesa.apoioAdministrativo(c.descricao));
             x.put("geraCredito", cat != null && cat.geraCredito() && !c.sintetica && !duplicaria);
             x.put("modelo", cat == null ? 91 : cat.modelo());
             String nota = cat == null ? null : cat.nota();

@@ -72,6 +72,20 @@ public enum CategoriaDespesa {
         return nota;
     }
 
+    private static final Pattern APOIO_ADMINISTRATIVO = Pattern.compile("apoio\\s*(a\\s+|ao\\s+|-\\s*)?administrativ|apoio\\s+adm\\b");
+
+    /**
+     * Conta de "serviços de apoio administrativo". Em algumas empresas é folha de pagamento lançada como serviço; a
+     * projeção pode tirá-la do crédito (opção da tela de revisão).
+     */
+    public static boolean apoioAdministrativo(String descricao) {
+        return descricao != null && APOIO_ADMINISTRATIVO.matcher(normalizar(descricao)).find();
+    }
+
+    private static String normalizar(String s) {
+        return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
+    }
+
     /**
      * Categoria pela descrição da conta, ou null. A ordem do enum é a prioridade: as categorias sem crédito (folha,
      * tributos, financeiras, depreciação) ganham das demais quando a descrição casa com mais de uma.
@@ -80,7 +94,7 @@ public enum CategoriaDespesa {
         if (descricao == null) {
             return null;
         }
-        String d = Normalizer.normalize(descricao, Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
+        String d = normalizar(descricao);
         for (CategoriaDespesa c : new CategoriaDespesa[] { FINANCEIRAS, FOLHA, TRIBUTOS, NAO_DEDUTIVEIS, SEGUROS }) {
             if (c.palavras.matcher(d).find()) {
                 return c;

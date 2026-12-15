@@ -260,9 +260,15 @@
       <h4 class="u-m-14-0-6">Despesas do balancete que geram crédito</h4>
       ${contasDespesa.length ? `<p class="sutil u-m-0-0-12">Marque só as despesas cujas notas <strong>não</strong> foram enviadas (aluguel, serviços, energia sem a conta no SPED...).
           A sugestão vem do nome da conta; folha, tributos, despesas financeiras e depreciação não geram crédito.</p>
+        <label class="linha u-m-0-0-12"><input type="checkbox" data-sem-apoio>
+          <span><strong>Apoio administrativo é folha</strong>: não puxar os serviços de apoio administrativo para o crédito
+          <span class="sutil" data-sem-apoio-info>${(() => {
+            const n = contasDespesa.filter((c) => c.apoioAdministrativo).length;
+            return n ? `(${n} conta${n > 1 ? 's' : ''} de apoio administrativo no balancete)` : '(nenhuma conta de apoio administrativo no balancete)';
+          })()}</span></span></label>
         <div class="tabela-wrap u-maxh-60vh"><table class="tab tab-proj"><thead><tr><th>Crédito</th><th>Conta</th><th>Descrição</th><th class="num">Valor no período</th>
           <th>Categoria sugerida</th><th>cClassTrib</th><th>Documento</th></tr></thead><tbody>
-          ${contasDespesa.map((c) => `<tr data-conta="${c.indice}"${c.sintetica ? ' class="linha-sintetica"' : ''}>
+          ${contasDespesa.map((c) => `<tr data-conta="${c.indice}"${c.apoioAdministrativo ? ' data-apoio' : ''}${c.sintetica ? ' class="linha-sintetica"' : ''}>
             <td><input type="checkbox" data-cred ${c.geraCredito ? 'checked' : ''} aria-label="Gera crédito: ${esc(c.descricao)}"></td>
             <td><code>${esc(c.codigo || '')}</code></td>
             <td>${esc(c.descricao)}<div class="proj-nota">${esc(c.origem || '')}</div>${c.nota ? `<div class="proj-nota">${esc(c.nota)}</div>` : ''}</td>
@@ -312,6 +318,18 @@
       };
     });
     preencherNomesMunicipios(alvo);
+    // folha camuflada como "serviços de apoio administrativo": desmarca e trava essas contas (o servidor também as tira)
+    const semApoio = alvo.querySelector('[data-sem-apoio]');
+    if (semApoio) {
+      semApoio.onchange = () => {
+        alvo.querySelectorAll('tr[data-apoio] [data-cred]').forEach((cb) => {
+          if (semApoio.checked) { cb.dataset.antes = cb.checked ? '1' : ''; cb.checked = false; }
+          else if (cb.dataset.antes !== undefined) { cb.checked = cb.dataset.antes === '1'; delete cb.dataset.antes; }
+          cb.disabled = semApoio.checked;
+          cb.title = semApoio.checked ? 'Apoio administrativo tratado como folha (sem crédito)' : '';
+        });
+      };
+    }
     alvo.querySelectorAll('[data-est-sug]').forEach((b) => {
       b.onclick = () => { alvo.querySelector('[data-est-valor]').value = fmt.valor(d.estoques[Number(b.dataset.estSug)].valor); };
     });
@@ -400,6 +418,7 @@
       apuracoes,
       municipio: l.municipio,
       uf: l.uf,
+      semApoioAdministrativo: !!alvo.querySelector('[data-sem-apoio]')?.checked,
     };
   }
 

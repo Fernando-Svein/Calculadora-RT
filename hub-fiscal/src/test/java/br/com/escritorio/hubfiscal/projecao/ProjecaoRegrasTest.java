@@ -78,4 +78,36 @@ class ProjecaoRegrasTest {
         assertEquals(Map.of(YearMonth.of(2026, 2), new BigDecimal("50.00")), ProjecaoService.valoresPorMes(m, origem),
                 "mesmo mês do ano em outro ano: usa o valor do mês");
     }
+
+    private static ContaContabil despesa(String codigo, String descricao) {
+        ContaContabil c = new ContaContabil();
+        c.codigo = codigo;
+        c.descricao = descricao;
+        c.tipo = ContaContabil.Tipo.DESPESA;
+        c.somar(YearMonth.of(2026, 1), new BigDecimal("1000.00"));
+        return c;
+    }
+
+    @Test
+    void apoioAdministrativoTratadoComoFolhaSaiDoCredito() {
+        List<ContaContabil> contas = List.of(despesa("488", "Serviços de Apoio Administrativo"), despesa("410", "Aluguel"),
+                despesa("420", "Serviços de terceiros PJ"));
+        List<ProjecaoService.DespesaPedida> marcadas = List.of(new ProjecaoService.DespesaPedida(0, "000001", 91),
+                new ProjecaoService.DespesaPedida(1, "000001", 91), new ProjecaoService.DespesaPedida(2, "000001", 91));
+        List<ContaContabil> retiradas = new java.util.ArrayList<>();
+        List<ProjecaoService.DespesaPedida> ficam = ProjecaoService.semApoioAdministrativo(marcadas, contas, retiradas);
+        assertEquals(List.of(1, 2), ficam.stream().map(ProjecaoService.DespesaPedida::conta).toList());
+        assertEquals(List.of("488"), retiradas.stream().map(c -> c.codigo).toList());
+    }
+
+    @Test
+    void reconheceAContaDeApoioAdministrativo() {
+        for (String d : new String[] { "SERVIÇOS DE APOIO ADMINISTRATIVO", "Serv. apoio administrativo", "Apoio Adm.",
+                "Serviços de apoio-administrativo" }) {
+            assertEquals(true, br.com.escritorio.hubfiscal.importacao.CategoriaDespesa.apoioAdministrativo(d), d);
+        }
+        assertEquals(false, br.com.escritorio.hubfiscal.importacao.CategoriaDespesa.apoioAdministrativo("Serviços administrativos"),
+                "só a conta de apoio administrativo");
+        assertEquals(false, br.com.escritorio.hubfiscal.importacao.CategoriaDespesa.apoioAdministrativo(null));
+    }
 }

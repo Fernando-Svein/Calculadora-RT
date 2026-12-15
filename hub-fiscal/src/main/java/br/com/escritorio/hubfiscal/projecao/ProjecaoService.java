@@ -24,6 +24,7 @@ import br.com.escritorio.hubfiscal.classificacao.ClassificacaoService.PerfilEmpr
 import br.com.escritorio.hubfiscal.classificacao.PerfilAtividade;
 import br.com.escritorio.hubfiscal.config.ErroHandler.ErroNegocio;
 import br.com.escritorio.hubfiscal.config.HubProperties;
+import br.com.escritorio.hubfiscal.importacao.CategoriaDespesa;
 import br.com.escritorio.hubfiscal.importacao.ContaContabil;
 import br.com.escritorio.hubfiscal.importacao.SpedProjecaoParser.Apuracao;
 import br.com.escritorio.hubfiscal.infra.Andamento;
@@ -80,7 +81,7 @@ public class ProjecaoService {
 
     public record Parametros(List<CenarioPedido> cenarios, BigDecimal ajusteVendas, BigDecimal ajusteCompras,
             List<DespesaPedida> despesas, EstoquePedido estoque, Map<String, ApuracaoInformada> apuracoes, Integer municipio,
-            String uf) {
+            String uf, Boolean semApoioAdministrativo) {
     }
 
     /** Um item enviado à calculadora e a que soma ele pertence. */
@@ -188,6 +189,10 @@ public class ProjecaoService {
                 throw new ErroNegocio("Classificação (cClassTrib) da despesa deve ter 6 dígitos: " + dp.cClassTrib());
             }
         }
+        List<ContaContabil> apoioRetirado = new ArrayList<>();
+        if (Boolean.TRUE.equals(p.semApoioAdministrativo())) {
+            despesas = semApoioAdministrativo(despesas, d.contas, apoioRetirado);
+        }
 
         // meses do histórico: um por mês do ano (com dois anos no envio, vale o mais recente)
         Map<Integer, YearMonth> porMesDoAno = new TreeMap<>();
@@ -229,7 +234,35 @@ public class ProjecaoService {
             r.cenarios.add(cenario(d, cp, origem, municipio, uf, fatorVendas, fatorCompras, despesas, p, andamento));
         }
         premissas(r, d, p, fatorVendas, fatorCompras);
+        if (Boolean.TRUE.equals(p.semApoioAdministrativo())) {
+            r.premissas.add(apoioRetirado.isEmpty()
+                    ? "Serviços de apoio administrativo tratados como folha (sem crédito): nenhuma despesa de apoio administrativo "
+                            + "estava marcada para o crédito."
+                    : "Serviços de apoio administrativo tratados como folha (sem crédito), por opção do escritório: fora do "
+                            + "crédito " + apoioRetirado.stream()
+                                    .map(c -> (c.codigo == null ? "" : c.codigo + " ") + c.descricao + " (" + moeda(c.total()) + ")")
+                                    .collect(java.util.stream.Collectors.joining("; "))
+                            + ".");
+        }
         return r;
+    }
+
+    /**
+     * Tira das despesas marcadas as contas de "serviços de apoio administrativo" (folha lançada como serviço em algumas
+     * empresas) e devolve em {@code retiradas} as contas que saíram.
+     */
+    static List<DespesaPedida> semApoioAdministrativo(List<DespesaPedida> despesas, List<ContaContabil> contas,
+            List<ContaContabil> retiradas) {
+        List<DespesaPedida> ficam = new ArrayList<>();
+        for (DespesaPedida dp : despesas) {
+            ContaContabil c = contas.get(dp.conta());
+            if (CategoriaDespesa.apoioAdministrativo(c.descricao)) {
+                retiradas.add(c);
+            } else {
+                ficam.add(dp);
+            }
+        }
+        return ficam;
     }
 
     private static void validar(CenarioPedido c) {

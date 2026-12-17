@@ -100,8 +100,21 @@ nome, CNPJ ou dado de cliente.
   - no PIS/Cofins pelas notas (cumulativo), o serviço entra com 0,65% e 3% do valor, porque a NFS-e não destaca;
   - havendo serviço prestado, o estudo mostra "Vendas: mercadorias e serviços" (página no PDF e quadro na tela).
 
+- **Precificação (Pará) e Simulador da reforma no Simples** (`modulos/precificacao.js`, `modulos/reforma-simples.js`):
+  - pedidos pelo usuário a partir de duas ferramentas de terceiros (G2Tax e BSSP): só as contas foram aproveitadas,
+    sem marca nem layout. Os motores ficam em `Hub.motorPrecificacao` e `Hub.motorReformaSimples` e foram conferidos
+    contra os originais (768 e 2.304 combinações iguais);
+  - as contas são feitas na tela, não na calculadora oficial (exceção sinalizada na tela e no relatório);
+  - a precificação é só para o Pará: interna de 19%, compra a 7%/12%/4% conforme a origem, venda interestadual a 12%
+    com DIFAL. Saiu o diferimento parcial do Paraná. CBS/IBS na base do ICMS em 2027 = "Sim" por padrão (SP e PR já
+    orientaram; o Pará ainda não);
+  - a CBS das duas vem do seletor do topo (`aliquotaNominal`); em 2027 a carga por fora é a CBS + IBS de teste de 0,1%;
+  - a leitura do extrato do PGDAS-D em PDF, que a ferramenta original tinha, ficou de fora (falta um extrato de exemplo
+    para testar). A RBT12 é digitada.
+
 ## Em aberto
 
 - Etapa 2 da classificação: guardar a decisão do contador por empresa e produto, para o item voltar como Conferido nos
   lotes seguintes.
 - Opcional: fazer o CI tentar baixar o Maven de novo antes de falhar.
+- Precificação: ler o extrato do PGDAS-D em PDF (PDFBox, no servidor) para trazer a RBT12 e conferir o DAS.

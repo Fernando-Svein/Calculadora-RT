@@ -43,6 +43,9 @@ public final class Ferramentas {
             new Ferramenta("pedagio", "Pedágio", "Calculadoras – Regime Regular"),
             new Ferramenta("calc-sn", "Simulador Simples Nacional", "Calculadoras – Simples Nacional"),
             new Ferramenta("comparador", "Comparador Simples × Regular", "Calculadoras – Simples Nacional"),
+            // simulações feitas na própria tela (sem operação no servidor além do relatório, aberto a todos)
+            new Ferramenta("reforma-simples", "Simulador da reforma no Simples", "Calculadoras – Simples Nacional"),
+            new Ferramenta("precificacao", "Precificação – ICMS (Pará)", "Planejamento tributário"),
             new Ferramenta("lote-classificacao", "Classificar cadastro (SPED/XML)", "Processamento em lote"),
             new Ferramenta("lote-auditoria", "Auditar XML (IBS/CBS)", "Processamento em lote"),
             new Ferramenta("xml-validar", "Validar XML no leiaute", "Documentos XML"));

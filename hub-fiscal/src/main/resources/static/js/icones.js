@@ -40,6 +40,8 @@
     empresa: '<path d="M3 21h18"/><path d="M5 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16"/><path d="M16 9h3a2 2 0 0 1 2 2v10"/><path d="M9 7h3M9 11h3M9 15h3"/>',
     pdf: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h1.5a1.5 1.5 0 0 1 0 3H8v-3zM8 16v2"/><path d="M13 13v5M16 13h2M16 15.5h1.5"/>',
     planilha: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+    grafico: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-7"/>',
+    preco: '<path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
   };
 
   /** Ícone de cada grupo. */
@@ -48,6 +50,7 @@
     'Consultas e tabelas': 'livro',
     'Calculadoras – Regime Regular': 'calculadora',
     'Calculadoras – Simples Nacional': 'etiqueta',
+    'Planejamento tributário': 'grafico',
     'Processamento em lote': 'camadas',
     'Documentos XML': 'validar',
     Sistema: 'pulso',
@@ -59,7 +62,7 @@
     'atividades-simples': 'etiqueta', nfse: 'recibo', 'dados-abertos': 'banco', erros: 'alerta',
     'calc-rg': 'calculadora', bases: 'camadas', pedagio: 'estrada', 'calc-sn': 'calculadora', comparador: 'balanca',
     'lote-classificacao': 'importar', 'lote-auditoria': 'auditar', 'xml-validar': 'validar', status: 'pulso', ajuda: 'ajuda', usuarios: 'usuarios', logo: 'imagem',
-    empresas: 'empresa',
+    empresas: 'empresa', precificacao: 'preco', 'reforma-simples': 'grafico',
   };
 
   /** Cor de destaque de cada grupo do menu. */
@@ -68,6 +71,7 @@
     'Consultas e tabelas': 'azul',
     'Calculadoras – Regime Regular': 'indigo',
     'Calculadoras – Simples Nacional': 'verde',
+    'Planejamento tributário': 'ambar',
     'Processamento em lote': 'ambar',
     'Documentos XML': 'violeta',
     Sistema: 'cinza',

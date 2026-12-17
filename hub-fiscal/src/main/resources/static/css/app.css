@@ -863,3 +863,23 @@ table.tab.tab-proj td { padding: 10px 8px; min-width: 0; }
 .proj-nota { font-size: 11.5px; color: var(--texto-3); line-height: 1.35; margin-top: 2px; white-space: normal; }
 .proj-cenario { border: 1px solid var(--borda); border-radius: var(--r); padding: 10px 14px; margin-bottom: 10px; background: var(--superficie-2); }
 .tab-proj tr.linha-sintetica td { color: var(--texto-3); font-style: italic; }
+/* ---------------------------------------------------------------- precificação e simulador da reforma no Simples */
+table.tab.tab-prec { width: 100%; }
+table.tab.tab-prec td, table.tab.tab-prec th { padding: 9px 10px; }
+table.tab.tab-prec td:first-child { white-space: normal; min-width: 140px; }
+.tab-prec tr.tot td { font-weight: 600; border-top: 2px solid var(--borda); }
+.tab-prec tr.sub td:first-child { padding-left: 24px; color: var(--texto-3); }
+.tab-prec tr.atual td { background: var(--primaria-suave); }
+.tab-prec td.neg, .kpi strong.neg { color: var(--vermelho); }
+.tab-prec td.melhor { color: var(--verde); font-weight: 600; }
+table.tab.tab-texto td { white-space: normal; vertical-align: top; min-width: 200px; }
+.graf-caixa { display: block; width: 100%; height: auto; margin-top: 6px; }
+.graf-grade { stroke: var(--borda); stroke-width: 1; }
+.graf-zero { stroke: var(--texto-3); stroke-width: 1; stroke-dasharray: 4 3; }
+.graf-eixo { fill: var(--texto-3); font-size: 11px; }
+.graf-linha { fill: none; stroke-width: 2.2; stroke-linejoin: round; }
+.graf-linha.graf-s1 { stroke: var(--texto-3); } .graf-linha.graf-s2 { stroke: var(--primaria); } .graf-linha.graf-s3 { stroke: var(--ambar); }
+.graf-ponto.graf-s1 { fill: var(--texto-3); } .graf-ponto.graf-s2 { fill: var(--primaria); } .graf-ponto.graf-s3 { fill: var(--ambar); }
+.graf-legenda { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; margin-top: 8px; }
+.graf-legenda i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.graf-legenda i.graf-s1 { background: var(--texto-3); } .graf-legenda i.graf-s2 { background: var(--primaria); } .graf-legenda i.graf-s3 { background: var(--ambar); }

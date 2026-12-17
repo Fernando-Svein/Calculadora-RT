@@ -427,6 +427,7 @@ Rodadas anteriores (24–25/11): auditoria de segurança (CSP, proxy com caminho
 | 30/11 | `e495b85` … `db8e23d` | projeção do IBS/CBS e estudo comparativo em PDF; ICMS completo do SPED; envio de até 1000 arquivos; seletor CBS como fonte única |
 | 01/12 | `93dbd5a` … | 2ª auditoria: correções da projeção (memória, escrituração repetida, ICMS de filiais, PDF), CBS de 2027/2028 com a redução do ADCT |
 | 02/12 | `14ad0ea` … | Excel em linguagem de contador; classificação só das saídas da empresa escolhida; **atividade da empresa (CNAE) na classificação** |
+| 16/12 | – | **Precificação – ICMS (Pará)** (grupo novo "Planejamento tributário") e **Simulador da reforma no Simples** (por dentro × híbrido) |
 
 Destaques de uso:
 
@@ -438,6 +439,14 @@ Destaques de uso:
 - **Lotes (classificação e auditoria):** planilha Excel; quadro e aba **Vendas por NCM** (seção 11); auditor com CBS a
   0,9% e no cenário de CBS lado a lado.
 - **Situação do sistema:** datas da base, botão "Atualizar agora".
+- **Planejamento tributário → Precificação – ICMS (Pará) (16/12):** custo com créditos, ICMS-ST com MVA ajustada,
+  antecipação na entrada (Simples), preço pelo lucro desejado ou por índice, DRE, sensibilidade ao desconto, os 4
+  cenários do DAS (Anexo I) e o comparativo 2026 × 2027. Regras do Pará: interna de 19%; compra a 7% (Sul/Sudeste
+  exceto ES), 12% (demais) ou 4% (importados); venda interestadual a 12% com DIFAL ao destino. Origem: planilha da
+  G2Tax, sem o layout e sem o diferimento do Paraná. Contas na própria tela (`Hub.motorPrecificacao`).
+- **Simples Nacional → Simulador da reforma no Simples (16/12):** por dentro do DAS × híbrido, ponto de virada,
+  desconto de equivalência, capital de giro com split payment (gráfico de 90 dias) e negociação. Origem: simulador da
+  BSSP, sem o layout. A CBS vem do seletor do topo; as parcelas de CBS/IBS do DAS vêm do cadastro (só em 2027–2028).
 - **Classificação × atividade da empresa (02/12):** nos anexos que descrevem um produto específico (IV e XII
   dispositivos médicos, V e XIII acessibilidade, VI nutrição enteral, IX insumos agropecuários, X produções culturais)
   o NCM não basta: a LC 214/2025 dá o benefício ao produto "relacionado no Anexo" (ex.: Anexo IV, item 7, "conector

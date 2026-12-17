@@ -20,7 +20,8 @@ AUDITORIA = RAIZ / "testes" / "dados" / "nfe-auditoria-cenario.xml"
 ATAQUES = [AQUI / "nfe-xss.xml", RAIZ / "testes" / "dados" / "nfe-ibscbs.xml"]
 FOTOS.mkdir(parents=True, exist_ok=True)
 ROTAS = ["", "ajuda", "status", "empresas", "classificar-item", "tabela-cclasstrib", "aliquotas", "atividades-simples", "nfse",
-         "dados-abertos", "erros", "calc-rg", "bases", "pedagio", "calc-sn", "comparador", "lote-classificacao",
+         "dados-abertos", "erros", "calc-rg", "bases", "pedagio", "calc-sn", "comparador", "reforma-simples", "precificacao",
+         "lote-classificacao",
          "lote-auditoria", "xml-validar", "usuarios", "logo"]
 res, problemas = [], []
 

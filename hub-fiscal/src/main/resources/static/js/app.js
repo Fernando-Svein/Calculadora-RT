@@ -7,6 +7,7 @@ window.Hub = (() => {
     'Consultas e tabelas',
     'Calculadoras – Regime Regular',
     'Calculadoras – Simples Nacional',
+    'Planejamento tributário',
     'Processamento em lote',
     'Documentos XML',
     'Sistema',

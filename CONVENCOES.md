@@ -5,7 +5,7 @@ Guia curto para manter o padrão do código. Vale para a `main` e para a branch 
 ## Regras que não se quebram
 
 - **Nunca alterar** `calculadora-rtc-regime-regular/` nem `calculadora-rtc-simples-nacional/`: são cópias dos repositórios da Receita, atualizadas por `git pull`. Toda funcionalidade nova vai em `hub-fiscal/`.
-- **Cálculo é o da calculadora oficial.** O hub monta a entrada e apresenta a resposta. A única exceção é o cenário de CBS (`cenario/`), sempre sinalizado na tela e nunca usado em XML ou auditoria. Mudança em regra de cálculo precisa ser sinalizada e justificada antes.
+- **Cálculo é o da calculadora oficial.** O hub monta a entrada e apresenta a resposta. As exceções são o cenário de CBS (`cenario/`), sempre sinalizado na tela e nunca usado em XML ou auditoria, e as simulações de planejamento (Precificação e Simulador da reforma no Simples), que avisam na tela e no relatório que a conta é do hub. Mudança em regra de cálculo precisa ser sinalizada e justificada antes.
 - Todo cálculo feito no hub segue a calculadora: arredondamento **HALF_EVEN** (bancário), valores com 2 casas, alíquotas com 2 a 4.
 
 ## Organização

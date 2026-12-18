@@ -325,7 +325,10 @@
           </div>
         </div>
 
-        <div class="card" data-so="simples"><h3>Simples Nacional – Anexo I (revenda de mercadorias)</h3>
+        <div class="card" data-so="simples"><div class="card-cab"><h3>Simples Nacional – Anexo I (revenda de mercadorias)</h3><div class="acoes">
+            <button class="btn btn-sec btn-peq" type="button" data-pgdas-btn>Carregar extrato do PGDAS-D</button>
+            <input type="file" accept="application/pdf,.pdf" hidden data-pgdas aria-label="Extrato do PGDAS-D em PDF"></div></div>
+          <p class="sutil">O extrato (PDF gerado pelo PGDAS-D) traz a RBT12 do mês seguinte ao da apuração e confere o DAS declarado. Nome e CNPJ do arquivo não são guardados.</p>
           <div class="grade g4">
             ${comp.campo('Receita bruta dos 12 meses anteriores – RBT12 (R$)', num('rbt12'))}
             ${comp.campo('Como informar o DAS', sel('modoDas', [['cenarios', 'Pela faixa da RBT12 (por cenário)'], ['medio', 'Percentual médio recolhido']]))}
@@ -333,6 +336,7 @@
             <div data-so="medio">${comp.campo('Percentual médio do DAS (%)', num('dasMedio'), 'DAS pago ÷ receita bruta; vale para todos os produtos.')}</div>
           </div>
           <div class="memoria" data-faixa></div>
+          <div data-extrato></div>
           <div data-so="cenarios">
             <p class="sutil u-mt-8">Alíquota do DAS em cada cenário do produto: o hub preenche pela RBT12; digite outro valor se a apuração do PGDAS-D for diferente.</p>
             <div class="grade g4">
@@ -404,6 +408,7 @@
       const campo = (n) => el.querySelector(`[name="${n}"]`);
       let premissas = null;
       let ultimo = null;
+      let extrato = null; // extrato do PGDAS-D lido nesta tela (só na memória)
 
       // ---- preencher e ler
       function preencher(d) {
@@ -476,6 +481,101 @@
         el.querySelector('[data-pis]').innerHTML = p.reg === 'S' ? 'No Simples, PIS e Cofins estão dentro do DAS.'
           : p.reg === 'R' ? 'Lucro Real: PIS 1,65% e Cofins 7,6% não cumulativos, com crédito na compra.'
             : 'Lucro Presumido: PIS 0,65% e Cofins 3% cumulativos, sem crédito na compra.';
+        quadroExtrato(p);
+      }
+
+      // ---- extrato do PGDAS-D
+      const mesTexto = (d) => String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+      const nomeAtividade = (a) => (a.revenda
+        ? 'Revenda – ' + (/Com substitui/i.test(a.descricao) ? 'com ST/monofásico' : 'sem ST/monofásico')
+          + (/exterior/i.test(a.descricao) && !/exceto para o exterior/i.test(a.descricao) ? ' (exterior)' : '')
+        : a.descricao.length > 70 ? a.descricao.slice(0, 70) + '…' : a.descricao);
+      const iguais = (a, b) => a != null && b != null && Math.abs(a - b) < 0.005;
+
+      /** Origem da RBT12, memória de cálculo da projeção e conferência do DAS declarado com o recalculado. */
+      function quadroExtrato(p) {
+        const caixa = el.querySelector('[data-extrato]');
+        if (!extrato) { caixa.innerHTML = ''; return; }
+        const x = extrato;
+        const usada = iguais(p.rbt12, x.rbt12Proximo) ? 'proximo' : iguais(p.rbt12, x.rbt12) ? 'extrato' : 'digitada';
+        const hoje = new Date();
+        const atual = mesTexto(hoje);
+        const anterior = mesTexto(new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1));
+        const avisos = [...(x.avisos || [])];
+        if (x.confereEmpresa === false) avisos.unshift('O extrato é de outra empresa: o CNPJ dele não é o da empresa escolhida acima.');
+        if (x.paProximo && x.paProximo !== atual) avisos.push(`A RBT12 projetada é a de ${x.paProximo}; o mês atual é ${atual}. Para o preço deste mês, carregue o extrato de ${anterior}.`);
+        if (usada === 'digitada') avisos.push('A RBT12 informada acima foi alterada e não é mais a do extrato.');
+        const origem = usada === 'proximo'
+          ? `RBT12 de <strong>${esc(x.paProximo)}</strong> projetada pelo extrato do PGDAS-D de ${esc(x.pa)}: os 11 meses anteriores do histórico somados à receita do PA.`
+          : `RBT12 do extrato do PGDAS-D de <strong>${esc(x.pa)}</strong>.`;
+        let memoria = '';
+        if (x.rbt12Proximo != null) {
+          const provaOk = x.prova != null && iguais(x.prova, x.rbt12Proximo);
+          memoria = `<h4 class="u-mt-8">RBT12 de ${esc(x.paProximo)}</h4>` + tabela('<th>Memória de cálculo</th><th class="num">R$</th>',
+            `<tr class="sub"><td>Receita bruta de ${esc(x.inicioJanela)} a ${esc(mesAnterior(x.pa))} (11 meses do histórico)</td><td class="num">${brl(x.somaOnzeMeses)}</td></tr>`
+            + `<tr class="sub"><td>(+) Receita bruta do PA ${esc(x.pa)}</td><td class="num">${brl(x.rpa)}</td></tr>`
+            + `<tr class="tot"><td>= RBT12 de ${esc(x.paProximo)}</td><td class="num">${brl(x.rbt12Proximo)}</td></tr>`
+            + (x.prova != null ? `<tr><td>Prova: RBT12 do PA ${esc(x.pa)} ${brl(x.rbt12)} − receita de ${esc(x.mesQueSai)} ${brl(x.valorQueSai)} + receita do PA ${brl(x.rpa)}`
+              + ` <span class="etq ${provaOk ? 'etq-verde' : 'etq-vermelho'}">${provaOk ? 'confere' : 'diverge'}</span></td><td class="num">${brl(x.prova)}</td></tr>` : ''));
+        }
+        // conferência: alíquota efetiva pela RBT12 que valeu no PA do extrato, sem as parcelas de ICMS (ST) e PIS/Cofins (monofásico)
+        const f = Motor.simples(x.rbt12);
+        const rep = f.reparticao;
+        const linhas = (x.atividades || []).map((a) => {
+          const parcelas = a.parcelas.length > 1 || a.parcelas.some((q) => q.substituicaoIcms || q.monofasico)
+            ? '<br><small class="sutil">' + a.parcelas.map((q) => brl(q.valor) + (q.substituicaoIcms || q.monofasico
+              ? ' (' + [q.substituicaoIcms ? 'ICMS-ST' : '', q.monofasico ? 'monofásico' : ''].filter(Boolean).join(' + ') + ')' : '')).join(' · ') + '</small>' : '';
+          if (!a.revenda) {
+            return `<tr><td>${esc(nomeAtividade(a))}${parcelas}</td><td class="num">${brl(a.receita)}</td><td class="num">${brl(a.total)}</td><td class="num">–</td>`
+              + '<td><span class="etq etq-amarelo">outro anexo</span></td></tr>';
+          }
+          const recalculado = a.parcelas.reduce((s, q) => s + q.valor * f.efetiva
+            * (1 - (q.monofasico ? rep.pis + rep.cof : 0) - (q.substituicaoIcms ? rep.icms : 0)), 0);
+          const ok = a.total != null && Math.abs(recalculado - a.total) <= Math.max(1, a.total * 0.001);
+          return `<tr><td>${esc(nomeAtividade(a))}${parcelas}</td><td class="num">${brl(a.receita)}</td><td class="num">${brl(a.total)}</td>`
+            + `<td class="num">${brl(recalculado)}</td><td><span class="etq ${ok ? 'etq-verde' : 'etq-vermelho'}">${ok ? 'confere' : 'diverge'}</span></td></tr>`;
+        }).join('');
+        const conferencia = linhas ? `<h4 class="u-mt-8">Conferência do DAS · PA ${esc(x.pa)}</h4>`
+          + tabela('<th>Atividade</th><th class="num">Receita</th><th class="num">DAS declarado</th><th class="num">Recalculado</th><th></th>', linhas)
+          + `<p class="sutil">Recalculado pelo Anexo I com a RBT12 que valeu no PA ${esc(x.pa)} (${brl(x.rbt12)}, ${f.faixa}ª faixa, efetiva ${pct(f.efetiva, 4)}).`
+          + ' Atividades de outros anexos (serviços, indústria, locação) não entram na precificação de mercadorias.</p>' : '';
+        caixa.innerHTML = `<div class="info-caixa u-mt-8"><div class="card-cab"><strong>Extrato do PGDAS-D · PA ${esc(x.pa)}${x.uf ? ' · ' + esc(x.uf) : ''}</strong>`
+          + '<div class="acoes"><button class="btn btn-sec btn-peq" type="button" data-sem-extrato>Deixar de usar o extrato</button></div></div>'
+          + avisos.map((a) => `<div class="aviso">${esc(a)}</div>`).join('')
+          + `<p>${origem}${x.fatorR && !/n[aã]o se aplica/i.test(x.fatorR) ? ` Fator r: ${esc(x.fatorR)}.` : ''}</p>`
+          + memoria + conferencia + '</div>';
+        caixa.querySelector('[data-sem-extrato]').onclick = () => { extrato = null; recalcular(true); };
+      }
+      function mesAnterior(mmaaaa) {
+        const [m, a] = mmaaaa.split('/').map(Number);
+        return m === 1 ? `12/${a - 1}` : `${String(m - 1).padStart(2, '0')}/${a}`;
+      }
+
+      async function carregarExtrato(arquivo) {
+        if (!arquivo) return;
+        if (arquivo.size > 5 * 1024 * 1024) { Hub.toast('O arquivo tem mais de 5 MB: não parece um extrato do PGDAS-D.', 'erro'); return; }
+        const dados = new FormData();
+        dados.append('arquivo', arquivo);
+        const e = emp.empresa();
+        if (e && e.cnpj) dados.append('cnpj', e.cnpj);
+        const botao = el.querySelector('[data-pgdas-btn]');
+        botao.disabled = true;
+        botao.textContent = 'Lendo o extrato…';
+        const r = await Hub.api.post('/hub/pgdas/extrato', dados);
+        botao.disabled = false;
+        botao.textContent = 'Carregar extrato do PGDAS-D';
+        if (!res.isConnected) return;
+        if (!r.ok) { Hub.modal(Hub.problema(r, 'Extrato não lido')); return; }
+        extrato = r.data;
+        const rbt = extrato.rbt12Proximo ?? extrato.rbt12;
+        campo('reg').value = 'S';
+        campo('modoDas').value = 'cenarios';
+        campo('rbt12').value = rbt.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        ['das1', 'das2', 'das3', 'das4'].forEach((k) => delete campo(k).dataset.manual);
+        recalcular(true);
+        Hub.toast(extrato.rbt12Proximo != null
+          ? `Extrato de ${extrato.pa} lido: RBT12 de ${extrato.paProximo} = ${brl(rbt)}.`
+          : `Extrato de ${extrato.pa} lido: RBT12 ${brl(rbt)} (histórico incompleto para projetar o mês seguinte).`);
       }
 
       // ---- resultados
@@ -721,6 +821,11 @@
           ['Substituição tributária', p.st ? `Sim – ${p.stModo === 'retido' ? 'retido pelo fornecedor' : 'recolhido na entrada'}, MVA aplicada ${pct(r.mvaAplicada)}` : 'Não'],
         ];
         if (r.simplesNacional) resumo.push(['RBT12 e faixa', `${brl(p.rbt12)} · ${r.faixaSimples.faixa}ª faixa · efetiva ${pct(r.faixaSimples.efetiva, 4)}`], ['DAS no preço', pct(r.das, 4)]);
+        if (r.simplesNacional && extrato && (iguais(p.rbt12, extrato.rbt12Proximo) || iguais(p.rbt12, extrato.rbt12))) {
+          resumo.push(['Origem da RBT12', iguais(p.rbt12, extrato.rbt12Proximo)
+            ? `Extrato do PGDAS-D de ${extrato.pa}: RBT12 de ${extrato.paProximo} (11 meses do histórico + receita do PA)`
+            : `Extrato do PGDAS-D de ${extrato.pa}`]);
+        }
         if (r.antecipacao) resumo.push(['Antecipação na entrada', `${fmt.pct(p.antec)} da compra`]);
         if (p.modelo === '2027') resumo.push(['CBS + IBS', `${pct(r.aliqCbs)}${r.reducao ? ` (redução de ${pct(r.reducao, 0)})` : ''} · ${r.cbsNaBaseIcms ? 'na base do ICMS' : 'fora da base do ICMS (decisão judicial)'}`]);
         if (p.dif) resumo.push(['Venda a não contribuinte de outra UF', `${p.uf} – interna do destino ${fmt.pct(p.destR)}`]);
@@ -803,6 +908,9 @@
         recalcular();
       });
       el.querySelector('[data-restaurar]').onclick = () => { preencher(PADRAO); recalcular(); };
+      const entradaPgdas = el.querySelector('[data-pgdas]');
+      el.querySelector('[data-pgdas-btn]').onclick = () => entradaPgdas.click();
+      entradaPgdas.onchange = () => { const f = entradaPgdas.files[0]; entradaPgdas.value = ''; carregarExtrato(f); };
       Hub.cenarioCbs.aoMudar(res, () => { delete campo('cbsForn').dataset.manual; recalcular(true); });
       Hub.cenarioCbs.pronto.then(() => { if (res.isConnected) recalcular(true); });
       recalcular(true);

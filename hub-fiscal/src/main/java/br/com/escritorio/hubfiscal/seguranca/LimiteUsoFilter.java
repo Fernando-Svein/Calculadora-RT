@@ -64,7 +64,8 @@ class LimiteUsoFilter extends OncePerRequestFilter {
         }
         if (("GET".equals(metodo) && (c.startsWith("/hub/lote/") || c.startsWith("/hub/projecao/"))
                 && (c.endsWith("/excel") || c.endsWith("/parametrizacao") || c.endsWith("/pdf")))
-                || ("POST".equals(metodo) && (c.equals("/hub/excel") || c.equals("/hub/relatorio/pdf")))) {
+                || ("POST".equals(metodo) && (c.equals("/hub/excel") || c.equals("/hub/relatorio/pdf")
+                        || c.equals("/hub/pgdas/extrato")))) {
             return Categoria.ARQUIVOS;
         }
         if (c.startsWith("/proxy/") || ("POST".equals(metodo) && c.equals("/hub/xml/validar"))) {

@@ -43,7 +43,7 @@ public final class Ferramentas {
             new Ferramenta("pedagio", "Pedágio", "Calculadoras – Regime Regular"),
             new Ferramenta("calc-sn", "Simulador Simples Nacional", "Calculadoras – Simples Nacional"),
             new Ferramenta("comparador", "Comparador Simples × Regular", "Calculadoras – Simples Nacional"),
-            // simulações feitas na própria tela (sem operação no servidor além do relatório, aberto a todos)
+            // simulações feitas na própria tela (no servidor, só o relatório e, na precificação, a leitura do PGDAS-D)
             new Ferramenta("reforma-simples", "Simulador da reforma no Simples", "Calculadoras – Simples Nacional"),
             new Ferramenta("precificacao", "Precificação – ICMS (Pará)", "Planejamento tributário"),
             new Ferramenta("lote-classificacao", "Classificar cadastro (SPED/XML)", "Processamento em lote"),
@@ -77,6 +77,7 @@ public final class Ferramentas {
             new Regra(null, "/hub/projecao", false, Set.of("calc-rg")), // projeção e estudo do Simulador Regime Regular
             // histórico de estudos (PDFs com dados fiscais do cliente): quem faz o estudo ou quem cuida do cadastro
             new Regra(null, "/hub/estudos", false, Set.of("calc-rg", "empresas")),
+            new Regra(null, "/hub/pgdas", false, Set.of("precificacao")), // leitura do extrato do PGDAS-D
             new Regra(null, "/hub/lote/classificacao", false, Set.of("lote-classificacao")),
             new Regra(null, "/hub/lote/auditoria", false, Set.of("lote-auditoria")),
             new Regra("POST", RG + "/xml/validate", false, Set.of("xml-validar", "calc-rg")),

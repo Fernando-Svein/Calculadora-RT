@@ -109,12 +109,16 @@ nome, CNPJ ou dado de cliente.
     com DIFAL. Saiu o diferimento parcial do Paraná. CBS/IBS na base do ICMS em 2027 = "Sim" por padrão (SP e PR já
     orientaram; o Pará ainda não);
   - a CBS das duas vem do seletor do topo (`aliquotaNominal`); em 2027 a carga por fora é a CBS + IBS de teste de 0,1%;
-  - a leitura do extrato do PGDAS-D em PDF, que a ferramenta original tinha, ficou de fora (falta um extrato de exemplo
-    para testar). A RBT12 é digitada.
+  - extrato do PGDAS-D em PDF (`pgdas/ExtratoPgdas`, `POST /hub/pgdas/extrato`, ferramenta precificacao): lido no
+    servidor com PDFBox, nada é gravado. Devolve só números: nome e CNPJ não saem (o CNPJ básico só confere se o
+    extrato é da empresa da tela). A RBT12 usada é a do mês seguinte ao PA (11 meses do histórico, interno +
+    externo, + RPA), com a prova; a tela confere o DAS declarado de cada atividade de revenda pelo Anexo I. Testado
+    com um extrato real de locação (Anexo III); a conferência de revenda com ST/monofásico só foi testada com texto
+    montado, porque o formato da linha da parcela com ST não foi visto num extrato real.
 
 ## Em aberto
 
 - Etapa 2 da classificação: guardar a decisão do contador por empresa e produto, para o item voltar como Conferido nos
   lotes seguintes.
 - Opcional: fazer o CI tentar baixar o Maven de novo antes de falhar.
-- Precificação: ler o extrato do PGDAS-D em PDF (PDFBox, no servidor) para trazer a RBT12 e conferir o DAS.
+- Precificação: conferir a leitura das parcelas com ICMS-ST e monofásico num extrato real de revenda.

@@ -427,7 +427,8 @@ Rodadas anteriores (24–25/11): auditoria de segurança (CSP, proxy com caminho
 | 30/11 | `e495b85` … `db8e23d` | projeção do IBS/CBS e estudo comparativo em PDF; ICMS completo do SPED; envio de até 1000 arquivos; seletor CBS como fonte única |
 | 01/12 | `93dbd5a` … | 2ª auditoria: correções da projeção (memória, escrituração repetida, ICMS de filiais, PDF), CBS de 2027/2028 com a redução do ADCT |
 | 02/12 | `14ad0ea` … | Excel em linguagem de contador; classificação só das saídas da empresa escolhida; **atividade da empresa (CNAE) na classificação** |
-| 16/12 | – | **Precificação – ICMS (Pará)** (grupo novo "Planejamento tributário") e **Simulador da reforma no Simples** (por dentro × híbrido) |
+| 16/12 | `39e947f` | **Precificação – ICMS (Pará)** (grupo novo "Planejamento tributário") e **Simulador da reforma no Simples** (por dentro × híbrido) |
+| 18/12 | – | Precificação: **leitura do extrato do PGDAS-D em PDF** (RBT12 do mês seguinte e conferência do DAS declarado) |
 
 Destaques de uso:
 
@@ -444,6 +445,9 @@ Destaques de uso:
   cenários do DAS (Anexo I) e o comparativo 2026 × 2027. Regras do Pará: interna de 19%; compra a 7% (Sul/Sudeste
   exceto ES), 12% (demais) ou 4% (importados); venda interestadual a 12% com DIFAL ao destino. Origem: planilha da
   G2Tax, sem o layout e sem o diferimento do Paraná. Contas na própria tela (`Hub.motorPrecificacao`).
+  "Carregar extrato do PGDAS-D" (18/12) lê o PDF no servidor e preenche a RBT12 do mês seguinte ao da apuração
+  (11 meses do histórico + receita do PA, com a prova) e confere o DAS declarado de cada atividade de revenda.
+  Nome e CNPJ do extrato não são guardados nem mostrados; o hub avisa se o extrato for de outra empresa.
 - **Simples Nacional → Simulador da reforma no Simples (16/12):** por dentro do DAS × híbrido, ponto de virada,
   desconto de equivalência, capital de giro com split payment (gráfico de 90 dias) e negociação. Origem: simulador da
   BSSP, sem o layout. A CBS vem do seletor do topo; as parcelas de CBS/IBS do DAS vêm do cadastro (só em 2027–2028).

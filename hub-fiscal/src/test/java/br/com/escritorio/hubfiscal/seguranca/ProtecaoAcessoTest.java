@@ -68,6 +68,8 @@ class ProtecaoAcessoTest {
         assertEquals(Categoria.LOTES, LimiteUsoFilter.categoria("POST", "/hub/simulador/importar"));
         assertEquals(Categoria.ARQUIVOS, LimiteUsoFilter.categoria("GET", "/hub/lote/classificacao/abc/parametrizacao"));
         assertEquals(Categoria.ARQUIVOS, LimiteUsoFilter.categoria("POST", "/hub/relatorio/pdf"));
+        assertEquals(Categoria.ARQUIVOS, LimiteUsoFilter.categoria("POST", "/hub/pgdas/extrato"));
+        assertEquals(java.util.Optional.of(java.util.Set.of("precificacao")), Ferramentas.exigidas("POST", "/hub/pgdas/extrato"));
         assertEquals(Categoria.CALCULOS, LimiteUsoFilter.categoria("POST", "/proxy/rg/calculadora/regime-geral"));
         assertNull(LimiteUsoFilter.categoria("GET", "/hub/lote/classificacao/abc"), "reabrir o resultado não é limitado");
         assertNull(LimiteUsoFilter.categoria("GET", "/hub/empresas"));

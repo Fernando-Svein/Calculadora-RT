@@ -126,6 +126,17 @@ nome, CNPJ ou dado de cliente.
     com um extrato real de locação (Anexo III); a conferência de revenda com ST/monofásico só foi testada com texto
     montado, porque o formato da linha da parcela com ST não foi visto num extrato real.
 
+- **Desempenho e estabilidade** (lote de 19/12/2026):
+  - XMLs da projeção lidos em paralelo (`ImportacaoProjecao.Leitura.lerXml`/`concluirXmls`, um núcleo por thread),
+    juntados na ordem do envio; `LeituraParalelaTest` confere que o resultado é igual ao de uma thread só;
+  - respostas da calculadora guardadas por operação + versão da base (`ProjecaoService.calcularNaReceita`, 300
+    respostas): recalcular só chama a calculadora para o que mudou;
+  - `ApiReceitaClient`: nova tentativa em falha de conexão (1 s e 2 s) e em 502/503/504 (uma vez); sem resposta, fica
+    "fora do ar" por 15 s e responde na hora. Timeout não repete;
+  - tempos no log: "Projeção lida: ..." (por etapa) e "Projeção: <cenário> – ... chamadas ... em N ms";
+  - SQLite com `busy_timeout` de 5 s (sem WAL: o backup copia a pasta `dados/` com o hub no ar);
+  - `infra/LimpezaTemporarios`: ao iniciar, apaga `hub-projecao-*` e `hub-rar-*` com mais de 6 h.
+
 ## Em aberto
 
 - Etapa 2 da classificação: guardar a decisão do contador por empresa e produto, para o item voltar como Conferido nos

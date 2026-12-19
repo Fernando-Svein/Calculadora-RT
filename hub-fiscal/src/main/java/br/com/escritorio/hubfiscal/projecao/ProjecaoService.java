@@ -102,6 +102,17 @@ public class ProjecaoService {
     private final CatalogoService catalogo;
     private final HubProperties props;
     private final ClassificacaoService perfis;
+    /**
+     * Respostas da calculadora oficial por operação enviada (+ versão da base): calcular de novo depois de mudar o
+     * estoque, o crescimento ou as despesas só chama a calculadora para as operações que mudaram. A versão da base na
+     * chave faz a base nova da Receita valer sem limpar nada. Cada resposta tem até ~200 KB (100 itens): 300 respostas
+     * cabem com folga na memória do hub.
+     */
+    private final br.com.escritorio.hubfiscal.infra.CacheLimitado<String, ApiResposta> respostas =
+            new br.com.escritorio.hubfiscal.infra.CacheLimitado<>(300);
+    /** Respostas tiradas do cache (só para o log: com dois estudos ao mesmo tempo, a conta de cada um é aproximada). */
+    private final java.util.concurrent.atomic.AtomicInteger acertos = new java.util.concurrent.atomic.AtomicInteger();
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ProjecaoService.class);
 
     public ProjecaoService(ApiReceitaClient api, CatalogoService catalogo, HubProperties props,
             ClassificacaoService perfis) {
@@ -394,8 +405,12 @@ public class ProjecaoService {
             andamento.etapa(c.rotulo + ": calculando na calculadora oficial", blocos.size());
         }
         List<Calculo> calculos = new ArrayList<>();
+        long inicio = System.nanoTime();
+        int acertosAntes = acertos.get();
         Paralelo.mapear(blocos, props.paralelismo(), b -> calcularBloco(b, projetado.get(b.get(0).mesOrigem()),
                 b.get(0).local().municipio(), b.get(0).local().uf(), cp), andamento).forEach(calculos::addAll);
+        log.info("Projeção: {} – {} item(ns) em {} chamada(s) à calculadora ({} já calculada(s) antes) em {} ms", c.rotulo,
+                itens.size(), blocos.size(), acertos.get() - acertosAntes, (System.nanoTime() - inicio) / 1_000_000);
 
         // soma por mês
         Map<YearMonth, Mes> meses = new LinkedHashMap<>();
@@ -761,7 +776,7 @@ public class ProjecaoService {
             lista.add(m);
         }
         op.put("itens", lista);
-        ApiResposta resp = api.postJson(Api.RG, EndpointsReceita.RG_CALCULO_OBSERVABILIDADE, op);
+        ApiResposta resp = calcularNaReceita(op);
         List<Calculo> r = new ArrayList<>();
         if (!resp.ok()) {
             String msg = api.mensagemErro(resp);
@@ -1108,6 +1123,28 @@ public class ProjecaoService {
 
     static String moeda(BigDecimal v) {
         return "R$ " + String.format(java.util.Locale.of("pt", "BR"), "%,.2f", v == null ? BigDecimal.ZERO : v);
+    }
+
+    /** Chamada à calculadora oficial, com as respostas boas guardadas (ver {@link #respostas}). */
+    private ApiResposta calcularNaReceita(Map<String, Object> op) {
+        byte[] corpo = api.paraJson(op);
+        String chave;
+        try {
+            chave = catalogo.versaoDaBase() + "|" + java.util.HexFormat.of()
+                    .formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(corpo));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+        ApiResposta guardada = respostas.get(chave);
+        if (guardada != null) {
+            acertos.incrementAndGet();
+            return guardada;
+        }
+        ApiResposta resp = api.postJson(Api.RG, EndpointsReceita.RG_CALCULO_OBSERVABILIDADE, corpo);
+        if (resp.ok()) {
+            respostas.put(chave, resp);
+        }
+        return resp;
     }
 
     /**

@@ -430,6 +430,7 @@ Rodadas anteriores (24–25/11): auditoria de segurança (CSP, proxy com caminho
 | 16/12 | `39e947f` | **Precificação – ICMS (Pará)** (grupo novo "Planejamento tributário") e **Simulador da reforma no Simples** (por dentro × híbrido) |
 | 18/12 | `1e3298d` | Precificação: **leitura do extrato do PGDAS-D em PDF** (RBT12 do mês seguinte e conferência do DAS declarado) |
 | 18/12 | – | Estudo (projeção): **arquivos de outra empresa não entram mais no estudo** – empresas também reconhecidas pelas notas (escolha da empresa) e PDF contábil pelo CNPJ do cabeçalho; DANFE/DACTE em PDF no ZIP é ignorado (a nota entra pelo XML), sem o aviso "nenhuma conta reconhecida"; na tabela de estabelecimentos, o tipo de cada escrituração (EFD Contribuições, EFD ICMS/IPI...) e a marca "só transmite a escrituração" no estabelecimento sem movimento; período da base na capa do PDF corrigido quando o histórico cruza a virada do ano (saía "janeiro de 2026 a dezembro de 2025") |
+| 19/12 | – | Desempenho: XMLs do estudo lidos em paralelo (2× mais rápido em 8 núcleos), cálculo reaproveita as respostas da calculadora, nova tentativa e "fora do ar" rápido quando a calculadora cai, tempos de cada etapa no log, SQLite espera a trava (sem "database is locked") e temporários de leituras interrompidas apagados ao iniciar |
 
 Destaques de uso:
 

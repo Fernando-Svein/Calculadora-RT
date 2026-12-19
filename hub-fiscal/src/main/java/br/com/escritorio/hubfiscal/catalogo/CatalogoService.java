@@ -85,6 +85,11 @@ public class CatalogoService {
     /** Versão da calculadora e da base vista na última verificação ({@code versaoApp/versaoDb}). */
     private volatile String versaoVista;
 
+    /** Versão da calculadora e da base ({@code versaoApp/versaoDb}) vista na última verificação; null antes da primeira. */
+    public String versaoDaBase() {
+        return versaoVista;
+    }
+
     /**
      * Limpa os caches quando a calculadora passa a responder com outra versão da base. Antes a limpeza era às 03:00,
      * a mesma hora da atualização: se o hub consultasse a calculadora antes de a base nova subir, guardava as tabelas

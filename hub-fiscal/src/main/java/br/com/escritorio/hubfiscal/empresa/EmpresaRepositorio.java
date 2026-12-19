@@ -108,7 +108,11 @@ public class EmpresaRepositorio {
     }
 
     private Connection conectar() throws SQLException {
-        return DriverManager.getConnection(url);
+        // dois usuários gravando ao mesmo tempo: espera até 5 s pela trava do arquivo em vez de falhar na hora
+        // com "database is locked" (o SQLite libera a trava em milissegundos)
+        java.util.Properties p = new java.util.Properties();
+        p.setProperty("busy_timeout", "5000");
+        return DriverManager.getConnection(url, p);
     }
 
     private int executar(String sql, Object... params) {

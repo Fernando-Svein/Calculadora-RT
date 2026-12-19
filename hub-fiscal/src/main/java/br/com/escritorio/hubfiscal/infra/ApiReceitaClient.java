@@ -7,6 +7,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -58,16 +59,54 @@ public class ApiReceitaClient {
         }
         req.method(metodo.toUpperCase(),
                 temCorpo ? HttpRequest.BodyPublishers.ofByteArray(corpo) : HttpRequest.BodyPublishers.noBody());
+        Instant fora = foraDoAr.get(api);
+        if (fora != null && Instant.now().isBefore(fora)) {
+            // caiu há pouco: responde na hora, em vez de cada bloco de um estudo esperar a conexão falhar
+            return indisponivel(api, new java.net.ConnectException("sem resposta nos últimos segundos"));
+        }
+        HttpRequest pedido = req.build();
+        for (int tentativa = 0;; tentativa++) {
+            try {
+                HttpResponse<byte[]> resp = http.send(pedido, HttpResponse.BodyHandlers.ofByteArray());
+                int st = resp.statusCode();
+                if ((st == 502 || st == 503 || st == 504) && tentativa == 0) {
+                    esperar(ESPERAS_MS[0]); // calculadora iniciando ou sobrecarregada: uma tentativa a mais
+                    continue;
+                }
+                foraDoAr.remove(api);
+                String ct = resp.headers().firstValue("Content-Type").orElse("application/json");
+                String aviso = resp.headers().firstValue(EndpointsReceita.CABECALHO_DADOS_SIMULADOS).orElse(null);
+                return new ApiResposta(st, resp.body(), ct, aviso);
+            } catch (java.net.http.HttpTimeoutException e) {
+                return indisponivel(api, e); // lenta, não fora do ar: repetir só triplicaria a espera
+            } catch (IOException e) {
+                // conexão recusada ou cortada (ex.: reinício da calculadora): tenta de novo com espera crescente
+                if (tentativa < ESPERAS_MS.length) {
+                    esperar(ESPERAS_MS[tentativa]);
+                    continue;
+                }
+                foraDoAr.put(api, Instant.now().plus(FORA_DO_AR));
+                log.warn("Calculadora {} sem resposta depois de {} tentativas: {}", api, tentativa + 1, e.toString());
+                return indisponivel(api, e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return indisponivel(api, e);
+            }
+        }
+    }
+
+    /** Esperas antes de cada nova tentativa quando a conexão falha (ms). */
+    static long[] ESPERAS_MS = { 1000, 2000 };
+    /** Depois de falhar todas as tentativas, por quanto tempo as chamadas respondem "indisponível" sem tentar. */
+    static final java.time.Duration FORA_DO_AR = java.time.Duration.ofSeconds(15);
+    private final Map<Api, Instant> foraDoAr = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(ApiReceitaClient.class);
+
+    private static void esperar(long ms) {
         try {
-            HttpResponse<byte[]> resp = http.send(req.build(), HttpResponse.BodyHandlers.ofByteArray());
-            String ct = resp.headers().firstValue("Content-Type").orElse("application/json");
-            String aviso = resp.headers().firstValue(EndpointsReceita.CABECALHO_DADOS_SIMULADOS).orElse(null);
-            return new ApiResposta(resp.statusCode(), resp.body(), ct, aviso);
-        } catch (IOException e) {
-            return indisponivel(api, e);
+            Thread.sleep(ms);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            return indisponivel(api, e);
         }
     }
 
@@ -86,8 +125,17 @@ public class ApiReceitaClient {
 
     /** POST com {@code corpo} serializado em JSON. */
     public ApiResposta postJson(Api api, String caminho, Object corpo) {
-        byte[] bytes = mapper.writeValueAsBytes(corpo);
-        return chamar(api, "POST", caminho, bytes, "application/json");
+        return postJson(api, caminho, paraJson(corpo));
+    }
+
+    /** Corpo já serializado (ex.: o mesmo usado como chave de cache). */
+    public ApiResposta postJson(Api api, String caminho, byte[] json) {
+        return chamar(api, "POST", caminho, json, "application/json");
+    }
+
+    /** O objeto em JSON, como é enviado à calculadora. */
+    public byte[] paraJson(Object corpo) {
+        return mapper.writeValueAsBytes(corpo);
     }
 
     /** Texto do erro devolvido pela calculadora (ProblemDetail com listas {@code erros}/{@code errors}). */

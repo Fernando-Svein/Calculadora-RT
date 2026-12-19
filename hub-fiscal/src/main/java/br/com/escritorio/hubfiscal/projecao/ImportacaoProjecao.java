@@ -69,6 +69,8 @@ public class ImportacaoProjecao {
     private static final String CNPJ = SpedParser.CNPJ;
     /** Arquivo de dentro do ZIP/RAR até este tamanho é lido da memória, sem temporário em disco (ver Leitura). */
     static final int EM_MEMORIA = 1024 * 1024;
+    /** Núcleos usados para interpretar os XMLs (nos testes, 1 compara com a leitura numa thread só). */
+    static int threadsXml = Runtime.getRuntime().availableProcessors();
 
     /**
      * Arquivo a ler depois dos XMLs: SPED fiscal, escrituração contábil ou PDF. Nada dele fica na memória: o SPED é
@@ -151,6 +153,79 @@ public class ImportacaoProjecao {
             return p;
         }
 
+        /**
+         * XMLs lidos em paralelo (o DOM é o gargalo num envio com milhares de NFC-e): a leitura do ZIP segue numa thread
+         * só, e cada XML é interpretado por um dos núcleos. Os resultados entram na ordem do envio em
+         * {@link #concluirXmls()}, como antes (a primeira nota de cada chave vale; o desempate da empresa não muda).
+         */
+        private java.util.concurrent.ExecutorService leitores;
+        private java.util.concurrent.Semaphore emAndamento;
+        private final List<XmlPendente> xmls = new ArrayList<>();
+
+        private record XmlPendente(String nome, java.util.concurrent.Future<XmlFiscalParser.Leitura> leitura) {
+        }
+
+        void lerXml(String nome, byte[] conteudo) {
+            if (leitores == null) {
+                int n = Math.max(1, threadsXml);
+                leitores = java.util.concurrent.Executors.newFixedThreadPool(n, r -> {
+                    Thread t = new Thread(r, "projecao-xml");
+                    t.setDaemon(true);
+                    return t;
+                });
+                // poucos XMLs na fila por núcleo: os bytes de cada um só ficam na memória até ser interpretado
+                emAndamento = new java.util.concurrent.Semaphore(n * 16);
+            }
+            emAndamento.acquireUninterruptibly();
+            try {
+                xmls.add(new XmlPendente(nome, leitores.submit(() -> {
+                    try {
+                        return XmlFiscalParser.interpretar(nome, conteudo);
+                    } finally {
+                        emAndamento.release();
+                    }
+                })));
+            } catch (RuntimeException e) {
+                emAndamento.release();
+                throw e;
+            }
+        }
+
+        /** Junta os XMLs lidos em paralelo, na ordem do envio. */
+        void concluirXmls() {
+            for (XmlPendente x : xmls) {
+                XmlFiscalParser.Leitura r;
+                try {
+                    r = x.leitura().get();
+                } catch (java.util.concurrent.ExecutionException e) {
+                    if (e.getCause() instanceof RuntimeException re) {
+                        throw re;
+                    }
+                    throw new IllegalStateException(e.getCause());
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new ErroNegocio("Leitura interrompida.");
+                }
+                if (!r.documentos().isEmpty()) {
+                    r.documentos().forEach(doc -> doc.compactar(textos));
+                    documentos.addAll(r.documentos());
+                } else {
+                    if (r.chaveCancelada() != null) {
+                        canceladas.add(r.chaveCancelada());
+                    }
+                    dados.arquivos.put(x.nome(), r.motivo());
+                }
+            }
+            xmls.clear();
+        }
+
+        void encerrarLeitores() {
+            if (leitores != null) {
+                leitores.shutdownNow();
+                leitores = null;
+            }
+        }
+
         void apagarTemporarios() {
             for (Path p : temporarios) {
                 try {
@@ -187,6 +262,7 @@ public class ImportacaoProjecao {
         }
         Leitura l = new Leitura();
         l.andamento = andamento;
+        long inicio = System.nanoTime();
         try {
             for (MultipartFile f : arquivos) {
                 String nome = f.getOriginalFilename() == null ? "arquivo" : f.getOriginalFilename();
@@ -201,8 +277,19 @@ public class ImportacaoProjecao {
                     log.warn("Projeção: {} ilegível: {}", nome, e.toString());
                 }
             }
-            return consolidarEmpresas(l);
+            long lidos = System.nanoTime();
+            l.concluirXmls();
+            long xmls = System.nanoTime();
+            List<DadosProjecao> r = consolidarEmpresas(l);
+            long fim = System.nanoTime();
+            // tempo de cada etapa: mostra onde está a demora de um envio (antes o log não tinha nada da leitura)
+            log.info("Projeção lida: {} arquivo(s), {} MB, {} nota(s), {} escrituração(ões)/PDF(s), {} empresa(s) – arquivos {} ms, "
+                    + "XMLs {} ms, consolidação {} ms, total {} ms", l.arquivos, l.bytes / (1024 * 1024), l.documentos.size(),
+                    l.pendentes.size(), r.size(), (lidos - inicio) / 1_000_000, (xmls - lidos) / 1_000_000, (fim - xmls) / 1_000_000,
+                    (fim - inicio) / 1_000_000);
+            return r;
         } finally {
+            l.encerrarLeitores();
             l.apagarTemporarios();
         }
     }
@@ -292,16 +379,7 @@ public class ImportacaoProjecao {
             c = in.readAllBytes();
         }
         if (XmlFiscalParser.pareceXml(c)) {
-            XmlFiscalParser.Leitura x = XmlFiscalParser.interpretar(nome, c);
-            if (!x.documentos().isEmpty()) {
-                x.documentos().forEach(doc -> doc.compactar(l.textos));
-                l.documentos.addAll(x.documentos());
-            } else {
-                if (x.chaveCancelada() != null) {
-                    l.canceladas.add(x.chaveCancelada());
-                }
-                l.dados.arquivos.put(nome, x.motivo());
-            }
+            l.lerXml(nome, c);
             return;
         }
         l.dados.arquivos.put(nome, "Formato não reconhecido – ignorado (aceitos: SPED, ECD, ECF, XML, ZIP, RAR e PDF)");

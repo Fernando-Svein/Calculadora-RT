@@ -277,6 +277,117 @@ class ImportacaoProjecaoTest {
         assertThrows(ErroNegocio.class, () -> new ImportacaoProjecao().importar(arquivos, null));
     }
 
+    /** Outra empresa (CNPJ válido, para o leitor de PDF reconhecer). */
+    private static final String OUTRA = "44555666000181";
+    private static final String CLIENTE = "99888777000166";
+
+    @Test
+    void notasDeDuasEmpresasSemEscrituracaoViramEscolha() {
+        // antes: a empresa de mais notas virava o estudo e as notas da outra caíam como "entre terceiros", sem pergunta
+        List<MultipartFile> arquivos = List.of(nfe("a1.xml", 1, CNPJ_MATRIZ, CLIENTE), nfe("a2.xml", 2, CNPJ_MATRIZ, CLIENTE),
+                nfe("a3.xml", 3, CNPJ_MATRIZ, CLIENTE), nfe("a4.xml", 4, CNPJ_MATRIZ, CLIENTE),
+                nfe("b1.xml", 5, OUTRA, "77666555000144"), nfe("b2.xml", 6, OUTRA, "77666555000144"), nfe("b3.xml", 7, OUTRA, "77666555000144"));
+        List<DadosProjecao> empresas = new ImportacaoProjecao().importarEmpresas(arquivos, null);
+        assertEquals(2, empresas.size());
+        assertEquals(CNPJ_MATRIZ, empresas.get(0).empresaCnpj);
+        assertEquals(OUTRA, empresas.get(1).empresaCnpj);
+        igual("2000.00", janeiro(empresas.get(0)).get("vendas"));
+        igual("1500.00", janeiro(empresas.get(1)).get("vendas"));
+        assertEquals(0, empresas.get(0).notasDeTerceiros);
+        assertThrows(ErroNegocio.class, () -> new ImportacaoProjecao().importar(arquivos, null));
+    }
+
+    @Test
+    void spedDeUmaEmpresaENotasDeOutraViramEscolha() {
+        List<MultipartFile> arquivos = List.of(arquivo("a.txt", sped(CNPJ_MATRIZ, "0")),
+                nfe("b1.xml", 5, OUTRA, CLIENTE), nfe("b2.xml", 6, OUTRA, CLIENTE), nfe("b3.xml", 7, CLIENTE, OUTRA));
+        List<DadosProjecao> empresas = new ImportacaoProjecao().importarEmpresas(arquivos, null);
+        assertEquals(2, empresas.size());
+        DadosProjecao a = empresas.get(0);
+        igual("100000.00", janeiro(a).get("vendas")); // só o SPED dela: as notas de B não entram
+        assertTrue(a.arquivos.get("b1.xml").contains("de outra empresa do envio"), a.arquivos.toString());
+        assertEquals(OUTRA, empresas.get(1).empresaCnpj);
+        igual("1000.00", janeiro(empresas.get(1)).get("vendas"));
+        igual("500.00", janeiro(empresas.get(1)).get("compras"));
+    }
+
+    /** PDF de texto simples, uma linha por item (balancete de teste). */
+    private static MultipartFile pdf(String nome, String... linhas) {
+        StringBuilder conteudo = new StringBuilder("BT /F1 10 Tf 50 750 Td ");
+        for (String l : linhas) {
+            conteudo.append('(').append(l).append(") Tj 0 -14 Td ");
+        }
+        conteudo.append("ET");
+        String s = conteudo.toString();
+        ByteArrayOutputStream p = new ByteArrayOutputStream();
+        List<Integer> off = new java.util.ArrayList<>();
+        p.writeBytes("%PDF-1.4\n".getBytes(StandardCharsets.ISO_8859_1));
+        String[] objs = { "1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n", "2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n",
+                "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents 4 0 R/Resources<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>endobj\n",
+                "4 0 obj<</Length " + s.length() + ">>stream\n" + s + "\nendstream endobj\n" };
+        for (String o : objs) {
+            off.add(p.size());
+            p.writeBytes(o.getBytes(StandardCharsets.ISO_8859_1));
+        }
+        int xref = p.size();
+        StringBuilder sb = new StringBuilder("xref\n0 5\n0000000000 65535 f \n");
+        off.forEach(o -> sb.append(String.format("%010d 00000 n \n", o)));
+        sb.append("trailer<</Size 5/Root 1 0 R>>\nstartxref\n").append(xref).append("\n%%EOF\n");
+        p.writeBytes(sb.toString().getBytes(StandardCharsets.ISO_8859_1));
+        return new MockMultipartFile("arquivos", nome, "application/pdf", p.toByteArray());
+    }
+
+    @Test
+    void pdfContabilDeOutraEmpresaFicaForaDoEstudo() {
+        MultipartFile daOutra = pdf("balancete-outra.pdf", "BALANCETE DE VERIFICACAO", "OUTRA EMPRESA LTDA - CNPJ: 44.555.666/0001-81",
+                "Periodo: 01/01/2026 a 31/01/2026", "4.1.01 Despesas com aluguel 5.000,00");
+        MultipartFile daEmpresa = pdf("balancete.pdf", "BALANCETE DE VERIFICACAO", "EMPRESA EXEMPLO LTDA - CNPJ 11.222.333/0001-81",
+                "Periodo: 01/01/2026 a 31/01/2026", "4.1.01 Despesas com aluguel 3.000,00");
+        DadosProjecao d = importar(arquivo("a.txt", sped(CNPJ_MATRIZ, "0")), daOutra, daEmpresa);
+        assertTrue(d.arquivos.get("balancete-outra.pdf").startsWith("PDF de outra empresa (44.555.666/0001-81)"), d.arquivos.toString());
+        assertTrue(d.arquivos.get("balancete.pdf").startsWith("PDF contábil"), d.arquivos.toString());
+        assertTrue(d.contas.stream().noneMatch(c -> c.total().compareTo(new BigDecimal("5000.00")) == 0), "a conta do PDF da outra empresa não entra");
+        assertTrue(d.avisos.stream().anyMatch(a -> a.contains("CNPJ de outra empresa")), d.avisos.toString());
+
+        // PDF sem CNPJ, com uma empresa só no envio: continua entrando
+        DadosProjecao s = importar(arquivo("a.txt", sped(CNPJ_MATRIZ, "0")),
+                pdf("sem-cnpj.pdf", "BALANCETE", "Periodo: 01/01/2026 a 31/01/2026", "4.1.01 Despesas com aluguel 3.000,00"));
+        assertTrue(s.arquivos.get("sem-cnpj.pdf").startsWith("PDF contábil"), s.arquivos.toString());
+    }
+
+    @Test
+    void matrizQueSoTransmiteAEfdContribuicoesApareceSemMovimento() {
+        String contribuicoes = String.join("\r\n",
+                "|0000|006|0|||01012026|31012026|EMPRESA EXEMPLO LTDA|" + CNPJ_MATRIZ + "|SP|3550308||00|0|",
+                "|0110|2|1|1||",
+                "|9999|3|") + "\r\n";
+        DadosProjecao d = importar(arquivo("contrib.txt", contribuicoes), arquivo("fil.txt", sped(CNPJ_FILIAL, "0")));
+        DadosProjecao.Estabelecimento matriz = d.estabelecimentos.get(CNPJ_MATRIZ);
+        DadosProjecao.Estabelecimento filial = d.estabelecimentos.get(CNPJ_FILIAL);
+        assertEquals(Map.of("EFD Contribuições", 1), matriz.tiposEscrituracao);
+        assertEquals(Map.of("EFD ICMS/IPI", 1), filial.tiposEscrituracao);
+        assertTrue(matriz.semMovimento(), "a matriz só transmite a EFD Contribuições");
+        assertFalse(filial.semMovimento(), "as vendas do SPED são da filial");
+        assertTrue(d.avisos.stream().anyMatch(a -> a.startsWith("a matriz 11.222.333/0001-81 aparece só como quem transmite")),
+                d.avisos.toString());
+    }
+
+    @Test
+    void danfeEmPdfNoEnvioEIgnoradoSemAvisoDeBalancete() {
+        String chave = "15260111222333000181550010000015121100015121";
+        MultipartFile danfe = pdf("notas/" + chave + "-nfe.pdf", "DANFE", "DOCUMENTO AUXILIAR DA NOTA FISCAL ELETRONICA",
+                "EMPRESA EXEMPLO LTDA CNPJ 11.222.333/0001-81", "VALOR TOTAL DA NOTA 1.234,56");
+        MultipartFile semXml = pdf("outra-nota.pdf", "DANFE", "CHAVE DE ACESSO", "1526 0111 2223 3300 0181 5500 1000 0099 9911 0009 9999");
+        MultipartFile balancete = pdf("balancete.pdf", "BALANCETE DE VERIFICACAO", "EMPRESA EXEMPLO LTDA - CNPJ 11.222.333/0001-81",
+                "Periodo: 01/01/2026 a 31/01/2026", "4.1.01 Despesas com aluguel 3.000,00");
+        DadosProjecao d = importar(arquivo("a.txt", sped(CNPJ_MATRIZ, "0")), danfe, semXml, balancete);
+        assertTrue(d.arquivos.get("notas/" + chave + "-nfe.pdf").startsWith("DANFE (PDF da nota) – ignorado"), d.arquivos.toString());
+        assertTrue(d.arquivos.get("outra-nota.pdf").contains("o XML desta nota não veio"), d.arquivos.toString());
+        assertTrue(d.arquivos.get("balancete.pdf").startsWith("PDF contábil"), d.arquivos.toString());
+        assertTrue(d.avisos.stream().noneMatch(a -> a.contains("nenhuma conta com valor")), d.avisos.toString());
+        assertTrue(d.avisos.stream().anyMatch(a -> a.startsWith("2 PDF(s) de nota")), d.avisos.toString());
+    }
+
     @Test
     void listaDeArquivosNaTelaTemLimiteEMostraPrimeiroOQuePedeAtencao() {
         Map<String, String> arquivos = new java.util.LinkedHashMap<>();

@@ -110,4 +110,16 @@ class ProjecaoRegrasTest {
                 "só a conta de apoio administrativo");
         assertEquals(false, br.com.escritorio.hubfiscal.importacao.CategoriaDespesa.apoioAdministrativo(null));
     }
+
+    @Test
+    void periodoDoHistoricoQueCruzaOAnoVaiDoMaisAntigoAoMaisRecente() {
+        // os meses chegam na ordem do mês do ano: janeiro/2026 ... novembro/2026, dezembro/2025
+        List<YearMonth> meses = new java.util.ArrayList<>();
+        for (int m = 1; m <= 11; m++) {
+            meses.add(YearMonth.of(2026, m));
+        }
+        meses.add(YearMonth.of(2025, 12));
+        assertEquals("2025-12 a 2026-11", ProjecaoService.periodoDoHistorico(meses));
+        assertEquals("2026-01 a 2026-10", ProjecaoService.periodoDoHistorico(List.of(YearMonth.of(2026, 1), YearMonth.of(2026, 10))));
+    }
 }

@@ -113,6 +113,9 @@ public class ProjecaoController {
                 e.put("notasSaida", d.estabelecimentos.values().stream().mapToInt(x -> x.notasEmitidas).sum());
                 e.put("notasEntrada", d.estabelecimentos.values().stream().mapToInt(x -> x.notasRecebidas).sum());
                 e.put("escrituracoes", d.estabelecimentos.values().stream().mapToInt(x -> x.escrituracoes).sum());
+                Map<String, Integer> tipos = new java.util.TreeMap<>();
+                d.estabelecimentos.values().forEach(x -> x.tiposEscrituracao.forEach((t, n) -> tipos.merge(t, n, Integer::sum)));
+                e.put("tiposEscrituracao", tipos);
                 e.put("estabelecimentos", d.estabelecimentos.size());
                 lista.add(e);
             }
@@ -306,6 +309,8 @@ public class ProjecaoController {
                     m.put("notasEmitidas", x.notasEmitidas);
                     m.put("notasRecebidas", x.notasRecebidas);
                     m.put("escrituracoes", x.escrituracoes);
+                    m.put("tiposEscrituracao", x.tiposEscrituracao);
+                    m.put("semMovimento", x.semMovimento());
                     return m;
                 }).toList());
         r.put("incidencia", d.incidencia);

@@ -227,14 +227,14 @@
     const linhas = dados.empresas.map((e) => `<tr>
         <td><code>${esc(fmt.cnpj(e.cnpj))}</code></td><td>${esc(e.nome || '–')}</td><td>${esc(e.uf || '–')}</td>
         <td class="num">${fmt.num(e.estabelecimentos)}</td><td class="num">${fmt.num(e.notasSaida)}</td>
-        <td class="num">${fmt.num(e.notasEntrada)}</td><td class="num">${fmt.num(e.escrituracoes)}</td>
+        <td class="num">${fmt.num(e.notasEntrada)}</td><td>${escrituracoes(e)}</td>
         <td><button class="btn btn-peq" type="button" data-empresa="${e.indice}">Estudar esta empresa</button></td></tr>`).join('');
     alvo.innerHTML = `<div class="card"><div class="card-cab"><h3>Empresas nos arquivos</h3>
         <div class="acoes"><button class="btn btn-sec btn-peq" type="button" data-limpar-envio>Limpar a tela</button></div></div>
         <p class="sutil u-m-0-0-12">O envio tem arquivos de ${dados.empresas.length} empresas. A projeção é de uma empresa por vez
           (matriz e filiais juntas): escolha qual estudar. Para estudar outra, é só escolher aqui de novo, sem reenviar os arquivos.</p>
         <div class="tabela-wrap"><table class="tab"><thead><tr><th>CNPJ</th><th>Nome</th><th>UF</th><th class="num">Estabelecimentos</th>
-          <th class="num">Notas emitidas</th><th class="num">Notas recebidas</th><th class="num">SPED/ECD/ECF</th><th></th></tr></thead>
+          <th class="num">Notas emitidas</th><th class="num">Notas recebidas</th><th title="Arquivos de escrituração enviados, por tipo">Escriturações</th><th></th></tr></thead>
           <tbody>${linhas}</tbody></table></div></div>`;
     alvo.querySelector('[data-limpar-envio]').onclick = () => {
       if (lerSessao(CHAVE_IMPORTACAO) && !confirm('Limpar a tela? A empresa aberta não vai para o histórico (use "Concluir estudo" para guardá-la).')) return;
@@ -269,18 +269,26 @@
   function tabelaEstabelecimentos(lista) {
     if (lista.length < 2) return '';
     const linhas = lista.map((e) => `<tr>
-        <td>${e.matriz ? 'Matriz' : 'Filial'}</td><td><code>${esc(fmt.cnpj(e.cnpj))}</code></td><td>${esc(e.nome || '–')}</td>
+        <td>${e.matriz ? 'Matriz' : 'Filial'}${e.semMovimento
+          ? '<br><span class="sutil" title="Aparece só no cabeçalho da escrituração (quem transmite), sem notas nem lançamentos próprios: não soma nada no estudo.">só transmite a escrituração</span>' : ''}</td><td><code>${esc(fmt.cnpj(e.cnpj))}</code></td><td>${esc(e.nome || '–')}</td>
         <td>${esc(e.uf || '–')}</td>
         <td>${e.nomeMunicipio ? esc(e.nomeMunicipio) : e.municipio
           ? `<span data-mun-nome="${esc(String(e.municipio))}" data-mun-uf="${esc(e.uf || '')}">${esc(String(e.municipio))}</span>` : '–'}</td>
         <td class="num">${fmt.num(e.notasEmitidas)}</td><td class="num">${fmt.num(e.notasRecebidas)}</td>
-        <td class="num">${fmt.num(e.escrituracoes)}</td>
+        <td>${escrituracoes(e)}</td>
         <td>${e.municipio && e.uf ? `<button class="btn btn-sec btn-peq" type="button" data-estab-usar="${esc(e.cnpj)}"
           data-uf="${esc(e.uf)}" data-mun="${esc(String(e.municipio))}">Usar este município</button>` : ''}</td></tr>`).join('');
     return `<h4 class="u-m-14-0-6">Estabelecimentos nos arquivos (somados na projeção)</h4>
       <div class="tabela-wrap"><table class="tab"><thead><tr><th>Tipo</th><th>CNPJ</th><th>Nome</th><th>UF</th><th>Município</th>
-        <th class="num">Notas emitidas</th><th class="num">Notas recebidas</th><th class="num">SPED/ECD/ECF</th><th></th></tr></thead>
+        <th class="num">Notas emitidas</th><th class="num">Notas recebidas</th><th title="Arquivos de escrituração enviados, por tipo">Escriturações</th><th></th></tr></thead>
         <tbody>${linhas}</tbody></table></div>`;
+  }
+
+  /** Escriturações pelo tipo de verdade ("EFD Contribuições (12)"), não "SPED/ECD/ECF" genérico. */
+  function escrituracoes(e) {
+    const tipos = Object.entries(e.tiposEscrituracao || {});
+    if (!tipos.length) return e.escrituracoes ? fmt.num(e.escrituracoes) : '–';
+    return tipos.map(([t, n]) => `${esc(t)} (${fmt.num(n)})`).join('<br>');
   }
 
   /** Troca o código IBGE pelo nome do município (lista da calculadora oficial, já em cache no navegador). */

@@ -428,7 +428,8 @@ Rodadas anteriores (24–25/11): auditoria de segurança (CSP, proxy com caminho
 | 01/12 | `93dbd5a` … | 2ª auditoria: correções da projeção (memória, escrituração repetida, ICMS de filiais, PDF), CBS de 2027/2028 com a redução do ADCT |
 | 02/12 | `14ad0ea` … | Excel em linguagem de contador; classificação só das saídas da empresa escolhida; **atividade da empresa (CNAE) na classificação** |
 | 16/12 | `39e947f` | **Precificação – ICMS (Pará)** (grupo novo "Planejamento tributário") e **Simulador da reforma no Simples** (por dentro × híbrido) |
-| 18/12 | – | Precificação: **leitura do extrato do PGDAS-D em PDF** (RBT12 do mês seguinte e conferência do DAS declarado) |
+| 18/12 | `1e3298d` | Precificação: **leitura do extrato do PGDAS-D em PDF** (RBT12 do mês seguinte e conferência do DAS declarado) |
+| 18/12 | – | Estudo (projeção): **arquivos de outra empresa não entram mais no estudo** – empresas também reconhecidas pelas notas (escolha da empresa) e PDF contábil pelo CNPJ do cabeçalho; DANFE/DACTE em PDF no ZIP é ignorado (a nota entra pelo XML), sem o aviso "nenhuma conta reconhecida"; na tabela de estabelecimentos, o tipo de cada escrituração (EFD Contribuições, EFD ICMS/IPI...) e a marca "só transmite a escrituração" no estabelecimento sem movimento; período da base na capa do PDF corrigido quando o histórico cruza a virada do ano (saía "janeiro de 2026 a dezembro de 2025") |
 
 Destaques de uso:
 

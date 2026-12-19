@@ -316,6 +316,8 @@
         + 'no modelo atual (PIS/Cofins) ou no de 2027 (CBS/IBS). <strong>Simulação feita pelo hub</strong>, com as premissas informadas: não usa a calculadora oficial.')
         + `<div data-empresa></div>
         <div class="card"><div class="card-cab"><h3>Modelo e regime</h3><div class="acoes">
+            <button class="btn btn-peq" type="button" data-pgdas-btn title="Empresa do Simples Nacional: lê a RBT12 e o DAS do extrato e passa o regime para Simples">Importar extrato do PGDAS-D (PDF)</button>
+            <input type="file" accept="application/pdf,.pdf" hidden data-pgdas aria-label="Extrato do PGDAS-D em PDF">
             <button class="btn btn-sec btn-peq" type="button" data-restaurar>Restaurar premissas</button></div></div>
           <div class="grade g4">
             ${comp.campo('Modelo de tributação', sel('modelo', [['2026', '2026 – PIS/Cofins'], ['2027', '2027 – CBS/IBS']]))}
@@ -325,10 +327,8 @@
           </div>
         </div>
 
-        <div class="card" data-so="simples"><div class="card-cab"><h3>Simples Nacional – Anexo I (revenda de mercadorias)</h3><div class="acoes">
-            <button class="btn btn-sec btn-peq" type="button" data-pgdas-btn>Carregar extrato do PGDAS-D</button>
-            <input type="file" accept="application/pdf,.pdf" hidden data-pgdas aria-label="Extrato do PGDAS-D em PDF"></div></div>
-          <p class="sutil">O extrato (PDF gerado pelo PGDAS-D) traz a RBT12 do mês seguinte ao da apuração e confere o DAS declarado. Nome e CNPJ do arquivo não são guardados.</p>
+        <div class="card" data-so="simples"><div class="card-cab"><h3>Simples Nacional – Anexo I (revenda de mercadorias)</h3></div>
+          <p class="sutil">Use <strong>Importar extrato do PGDAS-D</strong>, no quadro acima. O extrato (PDF gerado pelo PGDAS-D) traz a RBT12 do mês seguinte ao da apuração e confere o DAS declarado. Nome e CNPJ do arquivo não são guardados.</p>
           <div class="grade g4">
             ${comp.campo('Receita bruta dos 12 meses anteriores – RBT12 (R$)', num('rbt12'))}
             ${comp.campo('Como informar o DAS', sel('modoDas', [['cenarios', 'Pela faixa da RBT12 (por cenário)'], ['medio', 'Percentual médio recolhido']]))}
@@ -563,7 +563,7 @@
         botao.textContent = 'Lendo o extrato…';
         const r = await Hub.api.post('/hub/pgdas/extrato', dados);
         botao.disabled = false;
-        botao.textContent = 'Carregar extrato do PGDAS-D';
+        botao.textContent = 'Importar extrato do PGDAS-D (PDF)';
         if (!res.isConnected) return;
         if (!r.ok) { Hub.modal(Hub.problema(r, 'Extrato não lido')); return; }
         extrato = r.data;

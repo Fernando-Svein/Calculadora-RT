@@ -71,7 +71,17 @@ nome, CNPJ ou dado de cliente.
   - despesas do balancete e crédito do estoque entram só no consolidado;
   - envio com várias empresas (raízes de CNPJ das escriturações): `ImportacaoProjecao.importarEmpresas` lê tudo uma vez
     e separa por empresa; a tela lista e o escritório escolhe (`POST /hub/projecao/{envio}/empresa/{indice}`), sem
-    reenviar. PDF sem CNPJ fica fora nesse caso.
+    reenviar. PDF sem CNPJ fica fora nesse caso;
+  - as empresas do envio também saem das notas (`ImportacaoProjecao.outrasEmpresasDasNotas`): notas que não envolvem
+    nenhuma empresa conhecida e têm uma raiz em 3 ou mais delas viram outra empresa da escolha (antes caíam como
+    "entre terceiros" e o estudo seguia sem perguntar). Uma ou duas notas avulsas continuam "entre terceiros";
+  - o PDF contábil vai para a empresa do CNPJ escrito no cabeçalho (`BalancetePdfParser.cnpjs`, duas primeiras
+    páginas, só CNPJ válido); com o CNPJ de outra empresa fica fora, mesmo com uma empresa só no envio. DANFE, DACTE, DANFSe e DAMDFE em PDF
+    (`BalancetePdfParser.documentoAuxiliar`) saem antes, sem aviso por arquivo: a nota entra pelo XML; sem o XML, a lista
+    de arquivos avisa.
+  - estabelecimento só no cabeçalho de uma escrituração, sem nota nem lançamento (`Estabelecimento.semMovimento`; ex.: a
+    matriz que transmite a EFD Contribuições de quem opera pela filial), aparece marcado e não soma nada; a tabela mostra
+    o tipo de cada escrituração (`tiposEscrituracao`).
 - **PIS/Cofins sem a EFD Contribuições** (`DadosProjecao.PisCofinsNotas`):
   - o regime sai da alíquota das notas (pPIS 0,65 = cumulativo; 1,65 = não cumulativo);
   - no cumulativo, a carga atual é o destacado nas vendas menos 0,65% e 3% da base das devoluções;

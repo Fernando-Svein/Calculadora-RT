@@ -213,7 +213,7 @@ public class ProjecaoService {
         r.empresa.put("incidencia", d.incidencia);
         r.empresa.put("incidenciaNotas", d.incidencia == null ? d.incidenciaPelasNotas() : null);
         List<YearMonth> origem = new ArrayList<>(porMesDoAno.values());
-        r.periodoOrigem = origem.get(0) + " a " + origem.get(origem.size() - 1);
+        r.periodoOrigem = periodoDoHistorico(origem);
         if (d.meses().size() > origem.size()) {
             r.avisos.add("O envio tem mais de 12 meses: para cada mês do ano foi usado o mais recente.");
         }
@@ -1108,5 +1108,13 @@ public class ProjecaoService {
 
     static String moeda(BigDecimal v) {
         return "R$ " + String.format(java.util.Locale.of("pt", "BR"), "%,.2f", v == null ? BigDecimal.ZERO : v);
+    }
+
+    /**
+     * Período do histórico usado, do mês mais antigo ao mais recente. Os meses chegam na ordem do mês do ano (jan → dez):
+     * com dezembro/2025 e janeiro a novembro/2026, a capa do estudo dizia "janeiro de 2026 a dezembro de 2025".
+     */
+    static String periodoDoHistorico(List<YearMonth> meses) {
+        return java.util.Collections.min(meses) + " a " + java.util.Collections.max(meses);
     }
 }

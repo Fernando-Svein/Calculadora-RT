@@ -53,6 +53,114 @@ public final class BalancetePdfParser {
         return inicio.length >= 5 && inicio[0] == '%' && inicio[1] == 'P' && inicio[2] == 'D' && inicio[3] == 'F' && inicio[4] == '-';
     }
 
+    /** CNPJ com a barra (12.345.678/0001-90, 12345678/0001-90) ou depois da palavra CNPJ (CNPJ: 12345678000190). */
+    private static final Pattern CNPJ_ESCRITO = Pattern.compile(
+            "(?<!\\d)(\\d{2}\\.?\\d{3}\\.?\\d{3}/\\d{4}-?\\d{2})(?!\\d)|CNPJ[^\\d\\n]{0,15}(\\d{14})(?!\\d)", Pattern.CASE_INSENSITIVE);
+
+    /**
+     * CNPJs (só dígitos, válidos) escritos nas duas primeiras páginas do PDF, na ordem em que aparecem: o cabeçalho do
+     * relatório contábil diz de qual empresa ele é. Vazio se não houver nenhum ou se o PDF não puder ser lido.
+     */
+    public static List<String> cnpjs(Path pdf) {
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            if (doc.isEncrypted()) {
+                return List.of();
+            }
+            Extrator s = new Extrator();
+            s.setSortByPosition(true);
+            s.setEndPage(2);
+            return cnpjsDoTexto(s.getText(doc));
+        } catch (IOException | RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    /** PDF de documento fiscal (DANFE, DACTE...), não contábil: o tipo e a chave de acesso, se aparecer. */
+    public record Auxiliar(String tipo, String chave) {
+    }
+
+    private static final Pattern CHAVE_NO_NOME = Pattern.compile("(?<!\\d)(\\d{44})(?!\\d)");
+    private static final Pattern CHAVE_NO_TEXTO = Pattern.compile("(?<!\\d)((?:\\d{4}[ .]?){10}\\d{4})(?!\\d)");
+
+    /**
+     * O PDF é a representação impressa de uma nota (DANFE, DANFE NFC-e, DACTE, DANFSe, DAMDFE)? Vem junto com os XMLs
+     * nos ZIPs dos sistemas; não tem conta contábil e a nota já entra pelo XML. Lê só a primeira página.
+     */
+    public static Auxiliar documentoAuxiliar(Path pdf, String nome) {
+        String texto;
+        try (PDDocument doc = Loader.loadPDF(pdf.toFile())) {
+            if (doc.isEncrypted()) {
+                return null;
+            }
+            Extrator s = new Extrator();
+            s.setEndPage(1);
+            texto = s.getText(doc);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        return documentoAuxiliarDoTexto(texto, nome);
+    }
+
+    static Auxiliar documentoAuxiliarDoTexto(String texto, String nome) {
+        String t = java.text.Normalizer.normalize(texto, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .toUpperCase(java.util.Locale.ROOT);
+        String tipo;
+        if (t.contains("DACTE") || t.contains("DOCUMENTO AUXILIAR DO CONHECIMENTO")) {
+            tipo = "DACTE";
+        } else if (t.contains("DAMDFE") || t.contains("DOCUMENTO AUXILIAR DO MANIFESTO")) {
+            tipo = "DAMDFE";
+        } else if (t.contains("DANFSE") || t.contains("DOCUMENTO AUXILIAR DA NFS")) {
+            tipo = "DANFSe";
+        } else if (t.contains("DANFE") || t.contains("DOCUMENTO AUXILIAR DA NOTA FISCAL")) {
+            tipo = "DANFE";
+        } else {
+            return null;
+        }
+        String chave = null;
+        Matcher m = CHAVE_NO_NOME.matcher(nome == null ? "" : nome);
+        if (m.find()) {
+            chave = m.group(1);
+        } else {
+            Matcher mt = CHAVE_NO_TEXTO.matcher(texto);
+            if (mt.find()) {
+                chave = mt.group(1).replaceAll("\\D", "");
+            }
+        }
+        return new Auxiliar(tipo, chave);
+    }
+
+    static List<String> cnpjsDoTexto(String texto) {
+        java.util.LinkedHashSet<String> r = new java.util.LinkedHashSet<>();
+        Matcher m = CNPJ_ESCRITO.matcher(texto);
+        while (m.find()) {
+            String c = (m.group(1) != null ? m.group(1) : m.group(2)).replaceAll("\\D", "");
+            if (c.length() == 14 && cnpjValido(c)) {
+                r.add(c);
+            }
+        }
+        return List.copyOf(r);
+    }
+
+    /** Dígitos verificadores do CNPJ (evita tomar por CNPJ um número qualquer com barra). */
+    static boolean cnpjValido(String c) {
+        if (c.chars().distinct().count() == 1) {
+            return false;
+        }
+        int[] p1 = { 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2 };
+        int[] p2 = { 6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2 };
+        int s = 0;
+        for (int i = 0; i < 12; i++) {
+            s += (c.charAt(i) - '0') * p1[i];
+        }
+        int d1 = s % 11 < 2 ? 0 : 11 - s % 11;
+        s = 0;
+        for (int i = 0; i < 13; i++) {
+            s += (c.charAt(i) - '0') * p2[i];
+        }
+        int d2 = s % 11 < 2 ? 0 : 11 - s % 11;
+        return c.charAt(12) - '0' == d1 && c.charAt(13) - '0' == d2;
+    }
+
     /**
      * Limites da leitura: um balancete real tem poucas dezenas de páginas e alguns milhares de caracteres por página. Sem
      * eles, um PDF de 4 MB com uma página que descompacta em 1,5 GB de texto prendia uma vaga da fila por 2 minutos

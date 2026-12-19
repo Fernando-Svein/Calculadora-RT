@@ -89,6 +89,8 @@ public class ImportacaoProjecao {
         final List<DocumentoFiscal> documentos = new ArrayList<>();
         final List<Pendente> pendentes = new ArrayList<>();
         final Set<String> canceladas = new HashSet<>();
+        /** CNPJs escritos no cabeçalho de cada PDF contábil (vazio: sem CNPJ). */
+        Map<Pendente, List<String>> cnpjsPdf = Map.of();
         /** Uma instância por texto repetido nas notas (ver {@link DocumentoFiscal#compactar}). */
         final Map<String, String> textos = new HashMap<>();
         /** Arquivos tirados dos ZIPs e PDFs gravados em disco: apagados no fim da leitura. */
@@ -319,9 +321,27 @@ public class ImportacaoProjecao {
                 cabecalhos.put(p, c);
             }
         }
-        Map<String, String> empresas = empresasDasEscrituracoes(l.pendentes, cabecalhos);
+        separarDocumentosAuxiliares(l);
+        // PDF contábil não tem registro 0000: a empresa dele é o CNPJ escrito no cabeçalho do relatório
+        Map<Pendente, List<String>> cnpjsPdf = new IdentityHashMap<>();
+        for (Pendente p : l.pendentes) {
+            if ("PDF".equals(p.formato()) && p.arquivo() != null) {
+                cnpjsPdf.put(p, BalancetePdfParser.cnpjs(p.arquivo()));
+            }
+        }
+        l.cnpjsPdf = cnpjsPdf;
+        Map<String, String> empresas = new LinkedHashMap<>(empresasDasEscrituracoes(l.pendentes, cabecalhos));
+        if (empresas.isEmpty()) {
+            String pelasNotas = empresaPelasNotas(l.documentos, new HashMap<>());
+            if (pelasNotas != null) {
+                empresas.put(raiz(pelasNotas), pelasNotas);
+            }
+        }
+        // notas de outra empresa no mesmo envio (sem a escrituração dela): antes ficavam como "entre terceiros" e o
+        // estudo seguia sem perguntar; agora ela entra na escolha da empresa, como na escrituração
+        empresas.putAll(outrasEmpresasDasNotas(validas(l), empresas.keySet()));
         if (empresas.size() <= 1) {
-            String empresa = empresas.isEmpty() ? empresaPelasNotas(l.documentos, new HashMap<>()) : empresas.values().iterator().next();
+            String empresa = empresas.isEmpty() ? null : empresas.values().iterator().next();
             return List.of(consolidar(l, l.dados, cabecalhos, empresa, Set.of()));
         }
         List<DadosProjecao> r = new ArrayList<>();
@@ -344,6 +364,42 @@ public class ImportacaoProjecao {
     }
 
     /**
+     * Tira dos PDFs os DANFEs (e DACTE, DANFSe...) que os sistemas põem no ZIP junto com os XMLs: não são relatório
+     * contábil e a nota entra pelo XML. Antes cada um virava o aviso "nenhuma conta com valor foi reconhecida".
+     */
+    private static void separarDocumentosAuxiliares(Leitura l) {
+        Set<String> chavesXml = new HashSet<>();
+        for (DocumentoFiscal doc : l.documentos) {
+            if (doc.chave != null) {
+                chavesXml.add(doc.chave);
+            }
+        }
+        int total = 0;
+        int semXml = 0;
+        for (var it = l.pendentes.iterator(); it.hasNext();) {
+            Pendente p = it.next();
+            if (!"PDF".equals(p.formato()) || p.arquivo() == null) {
+                continue;
+            }
+            BalancetePdfParser.Auxiliar a = BalancetePdfParser.documentoAuxiliar(p.arquivo(), p.nome());
+            if (a == null) {
+                continue;
+            }
+            it.remove();
+            total++;
+            boolean temXml = a.chave() != null && chavesXml.contains(a.chave());
+            semXml += temXml ? 0 : 1;
+            l.dados.arquivos.put(p.nome(), a.tipo() + " (PDF da nota) – ignorado"
+                    + (temXml ? ": a nota entra pelo XML" : ": o XML desta nota não veio no envio"));
+        }
+        if (total > 0) {
+            l.dados.avisos.add(total + " PDF(s) de nota (DANFE, DACTE...) foram ignorados: a projeção lê as notas pelo XML."
+                    + (semXml > 0 ? " " + semXml + " deles sem o XML correspondente no envio: envie os XMLs dessas notas "
+                            + "(veja a lista de arquivos)." : ""));
+        }
+    }
+
+    /**
      * Empresas das escriturações (SPED, ECD, ECF), na ordem dos arquivos: raiz do CNPJ → CNPJ mostrado, de preferência o
      * da matriz (0001).
      */
@@ -361,9 +417,48 @@ public class ImportacaoProjecao {
         return r;
     }
 
+    /** Mínimo de notas para uma raiz de CNPJ fora das empresas já conhecidas virar outra empresa do envio. */
+    static final int MINIMO_NOTAS_OUTRA_EMPRESA = 3;
+
+    /** Notas que valem: sem situação (cancelada, denegada) e sem evento de cancelamento. */
+    private static List<DocumentoFiscal> validas(Leitura l) {
+        return l.documentos.stream().filter(d -> d.situacao == null && (d.chave == null || !l.canceladas.contains(d.chave)))
+                .toList();
+    }
+
+    private static boolean envolve(DocumentoFiscal d, Set<String> raizes) {
+        return d.emitenteCnpj != null && raizes.contains(raiz(d.emitenteCnpj))
+                || d.destinatarioCnpj != null && raizes.contains(raiz(d.destinatarioCnpj));
+    }
+
     /**
-     * @param raizesDoEnvio com mais de uma empresa no envio, as raízes de todas: as escriturações das outras e os PDFs
-     *                      (sem CNPJ) ficam fora, e as notas delas não contam como "entre terceiros"
+     * Empresas das notas que não envolvem nenhuma das já conhecidas: em cada rodada, quem está em mais dessas notas
+     * (a empresa aparece em todas as dela: emitente nas vendas, destinatária nas compras). Com menos de
+     * {@link #MINIMO_NOTAS_OUTRA_EMPRESA} notas, continuam "entre terceiros" (uma nota avulsa não vira empresa).
+     */
+    static Map<String, String> outrasEmpresasDasNotas(List<DocumentoFiscal> documentos, Set<String> conhecidas) {
+        Map<String, String> r = new LinkedHashMap<>();
+        Set<String> raizes = new HashSet<>(conhecidas);
+        List<DocumentoFiscal> resto = documentos.stream().filter(d -> !envolve(d, raizes)).toList();
+        while (resto.size() >= MINIMO_NOTAS_OUTRA_EMPRESA) {
+            String e = empresaPelasNotas(resto, new HashMap<>());
+            if (e == null || raizes.contains(raiz(e))) {
+                break;
+            }
+            Set<String> dela = Set.of(raiz(e));
+            if (resto.stream().filter(d -> envolve(d, dela)).count() < MINIMO_NOTAS_OUTRA_EMPRESA) {
+                break;
+            }
+            r.put(raiz(e), e);
+            raizes.add(raiz(e));
+            resto = resto.stream().filter(d -> !envolve(d, raizes)).toList();
+        }
+        return r;
+    }
+
+    /**
+     * @param raizesDoEnvio com mais de uma empresa no envio, as raízes de todas: as escriturações e os PDFs das outras
+     *                      ficam fora, e as notas delas não contam como "entre terceiros"
      */
     private DadosProjecao consolidar(Leitura l, DadosProjecao d, Map<Pendente, Cabecalho> cabecalhos, String empresa,
             Set<String> raizesDoEnvio) {
@@ -371,9 +466,20 @@ public class ImportacaoProjecao {
         boolean variasEmpresas = raizesDoEnvio.size() > 1;
         List<Pendente> daEmpresa = new ArrayList<>();
         int pdfsSemEmpresa = 0;
+        int pdfsDeOutra = 0;
         for (Pendente p : l.pendentes) {
             Cabecalho cab = cabecalhos.get(p);
-            if (!variasEmpresas) {
+            List<String> doPdf = cab == null ? l.cnpjsPdf.getOrDefault(p, List.of()) : List.of();
+            boolean pdfDaEmpresa = empresa != null && doPdf.stream().anyMatch(c -> raiz(c).equals(raiz(empresa)));
+            if (cab == null && !doPdf.isEmpty() && empresa != null && !pdfDaEmpresa) {
+                // o cabeçalho do PDF é de outra empresa: nunca entra neste estudo
+                String outra = doPdf.stream().filter(c -> raizesDoEnvio.contains(raiz(c))).findFirst().orElse(null);
+                pdfsDeOutra++;
+                d.arquivos.put(p.nome(), outra != null
+                        ? "PDF de outra empresa do envio (" + EmpresaService.formatarCnpj(outra) + ") – entra no estudo dela"
+                        : "PDF de outra empresa (" + EmpresaService.formatarCnpj(doPdf.get(0)) + "), não de "
+                                + EmpresaService.formatarCnpj(empresa) + " – fora do estudo");
+            } else if (!variasEmpresas || pdfDaEmpresa) {
                 daEmpresa.add(p);
             } else if (cab == null) {
                 pdfsSemEmpresa++;
@@ -385,6 +491,10 @@ public class ImportacaoProjecao {
                 d.arquivos.put(p.nome(), "Escrituração de outra empresa do envio (" + EmpresaService.formatarCnpj(cab.cnpj())
                         + (cab.nome() == null ? "" : " " + cab.nome()) + ") – entra no estudo dela");
             }
+        }
+        if (pdfsDeOutra > 0) {
+            d.avisos.add(pdfsDeOutra + " PDF(s) contábil(eis) com o CNPJ de outra empresa no cabeçalho ficaram fora deste estudo "
+                    + "(veja a lista de arquivos).");
         }
         if (pdfsSemEmpresa > 0) {
             d.avisos.add(pdfsSemEmpresa + " arquivo(s) sem CNPJ (PDF contábil) ficaram fora: com várias empresas no envio, "
@@ -466,10 +576,12 @@ public class ImportacaoProjecao {
                                 servicosSped[0]++;
                                 return; // serviços já vieram nos XMLs de NFS-e
                             }
-                            agregar(d, lanc, estab);
+                            if (agregar(d, lanc, estab) != null && estab != null) {
+                                d.estabelecimentos.computeIfAbsent(estab, DadosProjecao.Estabelecimento::new).lancamentosSped++;
+                            }
                         });
                         d.lancamentosSped += s.lancamentos();
-                        registrarEscrituracao(d, s.cnpj(), s.nome(), s.uf(), s.municipio());
+                        registrarEscrituracao(d, s.tipo(), s.cnpj(), s.nome(), s.uf(), s.municipio());
                         if (d.empresaNome == null) {
                             d.empresaNome = s.nome();
                         }
@@ -497,7 +609,7 @@ public class ImportacaoProjecao {
                     case "ECD", "ECF" -> {
                         ContabilParser.Leitura c = ContabilParser.ler(p.fonte(), p.nome());
                         d.contas.addAll(c.contas());
-                        registrarEscrituracao(d, c.cnpj(), c.nome(), null, null);
+                        registrarEscrituracao(d, c.tipo(), c.cnpj(), c.nome(), null, null);
                         if (d.empresaNome == null) {
                             d.empresaNome = c.nome();
                         }
@@ -775,12 +887,13 @@ public class ImportacaoProjecao {
     }
 
     /** SPED, ECD ou ECF: o registro 0000 é do estabelecimento (CNPJ completo). */
-    private static void registrarEscrituracao(DadosProjecao d, String cnpj, String nome, String uf, Integer municipio) {
+    private static void registrarEscrituracao(DadosProjecao d, String tipo, String cnpj, String nome, String uf, Integer municipio) {
         if (cnpj == null || cnpj.length() != 14) {
             return;
         }
         DadosProjecao.Estabelecimento e = d.estabelecimentos.computeIfAbsent(cnpj, DadosProjecao.Estabelecimento::new);
         e.escrituracoes++;
+        e.tiposEscrituracao.merge(tipo == null ? "Escrituração" : tipo, 1, Integer::sum);
         // a escrituração é a fonte cadastral: prevalece sobre o que veio das notas
         if (nome != null) {
             e.nome = nome;
@@ -829,6 +942,12 @@ public class ImportacaoProjecao {
                     + ". O resultado sai por estabelecimento e consolidado: "
                     + (p.matriz() ? "a matriz" : "o estabelecimento com mais notas") + " usa o município escolhido na tela; "
                     + "os demais, o próprio município.");
+            List<String> soCabecalho = d.estabelecimentos.values().stream().filter(DadosProjecao.Estabelecimento::semMovimento)
+                    .map(e -> (e.matriz() ? "a matriz " : "a filial ") + EmpresaService.formatarCnpj(e.cnpj)).toList();
+            if (!soCabecalho.isEmpty()) {
+                d.avisos.add(String.join(", ", soCabecalho) + (soCabecalho.size() > 1 ? " aparecem" : " aparece")
+                        + " só como quem transmite a escrituração (sem notas nem lançamentos próprios): não soma nada no estudo.");
+            }
         }
     }
 

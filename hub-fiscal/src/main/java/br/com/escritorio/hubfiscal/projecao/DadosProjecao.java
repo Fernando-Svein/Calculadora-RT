@@ -85,6 +85,10 @@ public class DadosProjecao {
         public int notasEmitidas;
         public int notasRecebidas;
         public int escrituracoes;
+        /** Escriturações por tipo ("EFD ICMS/IPI", "EFD Contribuições", "ECD", "ECF"): quantidade de arquivos. */
+        public final Map<String, Integer> tiposEscrituracao = new TreeMap<>();
+        /** Lançamentos de SPED atribuídos a este estabelecimento (somados na projeção). */
+        public int lancamentosSped;
 
         Estabelecimento(String cnpj) {
             this.cnpj = cnpj;
@@ -97,6 +101,14 @@ public class DadosProjecao {
 
         int notas() {
             return notasEmitidas + notasRecebidas;
+        }
+
+        /**
+         * Só aparece no cabeçalho de uma escrituração, sem nota nem lançamento: é o caso da matriz que transmite a EFD
+         * Contribuições de uma empresa que opera pela filial.
+         */
+        public boolean semMovimento() {
+            return notas() == 0 && lancamentosSped == 0;
         }
     }
 
